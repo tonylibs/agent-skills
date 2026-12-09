@@ -1,6 +1,6 @@
 name: release
 
-# Push a tag such as opensandbox-server@v0.1.0 to publish a GitHub release for that skill.
+# Push a tag such as opensandbox-server@v0.1.1 (a skill) or opensandbox@v0.1.0 (a plugin) to publish a GitHub release for it.
 on:
   push:
     tags: ['*@v*']
@@ -23,11 +23,26 @@ jobs:
       - name: Check tag matches SKILL.md version
         env:
           TAG: ${{ github.ref_name }}
+        # The tag names a skill (checks its SKILL.md metadata.version), a plugin (checks its
+        # plugin.json version) or both when they share a name.
         run: |
-          skill="${TAG%@v*}"
+          name="${TAG%@v*}"
           version="${TAG##*@v}"
-          grep -Eq "^  version: \"?${version}\"?$" "skills/${skill}/SKILL.md" \
-            || { echo "skills/${skill}/SKILL.md metadata.version is not ${version}"; exit 1; }
+          version_re=$(printf "%s" "$version" | sed "s/[.]/\\\\./g")
+          found=0
+          for skill_md in plugins/*/skills/"${name}"/SKILL.md; do
+            [ -f "$skill_md" ] || continue
+            found=1
+            grep -Eq "^  version: \"?${version_re}\"?$" "$skill_md" \
+              || { echo "$skill_md metadata.version is not ${version}"; exit 1; }
+          done
+          manifest="plugins/${name}/plugin.json"
+          if [ -f "$manifest" ]; then
+            found=1
+            [ "$(jq -r .version "$manifest")" = "$version" ] \
+              || { echo "$manifest version is not ${version}"; exit 1; }
+          fi
+          [ "$found" = 1 ] || { echo "no skill or plugin named ${name}"; exit 1; }
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

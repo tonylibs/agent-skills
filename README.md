@@ -3,18 +3,22 @@
 Agent skills you can install into any project. Each skill is a folder with a `SKILL.md`, in the open
 [Agent Skills](https://agentskills.io) format, so it works in Claude Code, Codex, Cursor, Gemini CLI and other agents that read it.
 
-## Skills
+Skills come grouped in plugins. Each plugin under `plugins/` is an
+[Agent Plugins](https://github.com/agentplugins/agent-plugins-spec) 1.1.0 package: a `plugin.json`, its
+skills in `skills/`, and its MCP servers in `mcp.json`.
+
+## Plugins
 
 ### OpenSandbox
 
-Run code in isolated sandboxes on a local [OpenSandbox](https://open-sandbox.ai) server.
-Needs [uv](https://docs.astral.sh/uv/) and Docker.
+[`plugins/opensandbox`](plugins/opensandbox): run code in isolated sandboxes on a local
+[OpenSandbox](https://open-sandbox.ai) server. Needs [uv](https://docs.astral.sh/uv/) and Docker.
 
 | Skill | What it does |
 |---|---|
-| [opensandbox-server](skills/opensandbox-server/SKILL.md) | checks, starts (through uv) and stops the local server; checks the MCP setup |
-| [opensandbox-sandboxes](skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools |
-| [opensandbox-exec](skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
+| [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks, starts (through uv) and stops the local server; checks the MCP setup |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools |
+| [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
 The flow: server running → sandbox created → code run in it. Each skill sends the agent to the
 previous one when its step is missing.
@@ -26,8 +30,11 @@ previous one when its step is missing.
 
 ```
 /plugin marketplace add tonylibs/agent-skills
-/plugin install opensandbox@agent-skills
+/plugin install opensandbox@tonylibs
 ```
+
+**Agent Plugins clients:** load the `plugins/opensandbox/` folder as a plugin. `plugin.json`
+describes it, the client finds the skills in `skills/` and the `opensandbox-mcp` server in `mcp.json`.
 
 **Any agent**, using the [skills CLI](https://skills.sh). `-a universal` installs into the shared
 `.agents/skills/` folder that Codex, GitHub Copilot, OpenCode and other agents read; add `-g` for
@@ -38,12 +45,13 @@ previous one when its step is missing.
 npx skills add tonylibs/agent-skills --skill 'opensandbox-*' -a universal
 ```
 
-**By hand:** copy the `skills/opensandbox-*` folders into `.agents/skills/` (or `.claude/skills/`
-for Claude Code).
+**By hand:** copy the `plugins/opensandbox/skills/opensandbox-*` folders into `.agents/skills/`
+(or `.claude/skills/` for Claude Code).
 
 ### Register the MCP server
 
-The Claude Code plugin does this for you. Every other install route needs the `opensandbox-mcp`
+The Claude Code plugin and Agent Plugins clients do this for you. The skills CLI and by-hand
+installs copy skills only, so they need the `opensandbox-mcp`
 server registered with your agent as a stdio MCP server named `opensandbox`:
 
 ```
@@ -51,23 +59,30 @@ uvx opensandbox-mcp --request-timeout-seconds 120
 ```
 
 For example `codex mcp add opensandbox -- uvx opensandbox-mcp --request-timeout-seconds 120`.
-[mcp-setup.md](skills/opensandbox-server/references/mcp-setup.md) has the config for Codex,
+[mcp-setup.md](plugins/opensandbox/skills/opensandbox-server/references/mcp-setup.md) has the config for Codex,
 Gemini CLI, Cursor, OpenCode and VS Code. The `opensandbox-server` skill's `check_mcp.py` prints it
 with your server address filled in.
 
 ## Layout
 
 ```
-.claude-plugin/marketplace.json   Claude Code marketplace: plugins and the skills they contain
-skills/<name>/                    one folder per skill; the folder name must equal `name` in SKILL.md
-  SKILL.md                        frontmatter (name, description) + instructions
-  scripts/                        Python scripts the agent runs with `uv run` (stdlib only, PEP 723 header)
-  references/                     longer docs the agent reads only when needed
-tests/<name>/                     pytest tests for the skill's scripts/ (kept outside skills/ so installs skip them)
+.claude-plugin/marketplace.json   Claude Code marketplace: one entry per plugin folder
+plugins/<plugin>/                 one Agent Plugins package per folder
+  plugin.json                     Agent Plugins manifest; `name` must equal the folder name
+  mcp.json                        Agent Plugins MCP servers (optional)
+  LICENSE                         copy of the repo LICENSE; a plugin is installed on its own
+  skills/<name>/                  one folder per skill; the folder name must equal `name` in SKILL.md
+    SKILL.md                      frontmatter (name, description) + instructions
+    scripts/                      Python scripts the agent runs with `uv run` (stdlib only, PEP 723 header)
+    references/                   longer docs the agent reads only when needed
+tests/<name>/                     pytest tests for a skill's scripts/ (kept outside plugins/ so installs skip them)
 evals/<name>/triggers.json        prompts that should and should not load the skill
 template/                         starting point for new skills
 tooling/                          validator and new-skill generator (Node; not shipped)
+  schemas/agent-plugins/          the Agent Plugins JSON schemas the validator checks against
 ```
+
+Skill names are unique across all plugins, since `tests/` and `evals/` are keyed by them.
 
 ## Develop
 
@@ -75,9 +90,10 @@ Needs Node 22+ and uv.
 
 ```
 npm install
-npm run new-skill -- my-skill   # create skills/my-skill, its evals file and its marketplace entry
-npm run validate                # check every SKILL.md, script header and marketplace.json
-npm test                        # tooling tests (Node) and skill script tests (pytest via uv)
+npm run new-skill -- my-skill                 # new plugin plugins/my-skill holding skill my-skill
+npm run new-skill -- my-skill --plugin group  # add skill my-skill to plugin plugins/group
+npm run validate                              # check plugin.json, mcp.json, every SKILL.md, script headers, marketplace.json
+npm test                                      # tooling tests (Node) and skill script tests (pytest via uv)
 ```
 
 Rules:
@@ -85,7 +101,11 @@ Rules:
 - A skill folder must stand alone. Installs copy one folder, so a skill must not import files from another skill or from `tooling/`.
 - The `description` decides when an agent loads the skill. Say what it does and when to use it.
 - Keep `SKILL.md` short. Move long material into `references/`.
-- Bump `metadata.version` in `SKILL.md` and add a `CHANGELOG.md` line when a skill changes. Tag releases `<skill>@v<version>`, e.g. `opensandbox-server@v0.1.0`.
+- A plugin's MCP servers live in its `mcp.json`. Claude Code reads them from the marketplace entry
+  instead, so keep the entry's `mcpServers` in step; `npm run validate` fails when they differ.
+- Bump `metadata.version` in `SKILL.md` and add a `CHANGELOG.md` line when a skill changes; bump
+  `version` in `plugin.json` when a plugin changes. Tag releases `<skill>@v<version>` or
+  `<plugin>@v<version>`, e.g. `opensandbox-server@v0.1.1` or `opensandbox@v0.1.0`.
 
 ## License
 

@@ -1,12 +1,22 @@
 #!/usr/bin/env node
-// Checks every skill in skills/ against the Agent Skills format and checks
-// .claude-plugin/marketplace.json against the skills that exist.
+// Checks every plugin in plugins/ against the Agent Plugins format (plugin.json, mcp.json), every
+// skill in plugins/<plugin>/skills/ against the Agent Skills format, and
+// .claude-plugin/marketplace.json against the plugins that exist.
 // Usage: npm run validate   (exit code 1 when any error is found)
-import { access, readdir, readFile } from 'node:fs/promises';
+import { access, readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { parse as parseYaml } from 'yaml';
+import {
+  MCP_CONFIG,
+  PLUGIN_MANIFEST,
+  toClaudeMcpServers,
+  validateMcpConfig,
+  validatePluginManifest,
+} from './agent-plugin.mjs';
 
+export const PLUGINS_DIR = 'plugins';
 export const SKILLS_DIR = 'skills';
 export const EVALS_DIR = 'evals';
 export const TESTS_DIR = 'tests';
@@ -31,6 +41,7 @@ const mergeReports = (reports) => report(
   reports.flatMap((r) => r.errors),
   reports.flatMap((r) => r.warnings),
 );
+const prefixed = (where, messages) => messages.map((m) => `${where}: ${m}`);
 
 export function extractFrontmatter(markdown) {
   const match = FRONTMATTER_PATTERN.exec(markdown);
@@ -72,8 +83,9 @@ function checkOptionalFields(data) {
   ];
 }
 
-export function validateSkillFrontmatter(data, dirName) {
-  const where = `${SKILLS_DIR}/${dirName}/SKILL.md`;
+// skillPath is the skill folder relative to the repo root, e.g. "plugins/a/skills/b".
+export function validateSkillFrontmatter(data, skillPath) {
+  const dirName = path.posix.basename(skillPath);
   const nameMismatch = typeof data.name === 'string' && data.name !== dirName
     ? [`name "${data.name}" must match its folder name "${dirName}"`]
     : [];
@@ -86,7 +98,8 @@ export function validateSkillFrontmatter(data, dirName) {
   const warnings = typeof data.description === 'string' && PLACEHOLDER_PATTERN.test(data.description)
     ? ['description still contains TODO']
     : [];
-  return report(errors.map((e) => `${where}: ${e}`), warnings.map((w) => `${where}: ${w}`));
+  const where = `${skillPath}/SKILL.md`;
+  return report(prefixed(where, errors), prefixed(where, warnings));
 }
 
 // "./skills/a/" -> "skills/a"; "./" -> ""
@@ -97,22 +110,39 @@ function normalizeRelative(p) {
 
 const isSafeRelativePath = (p) => p.startsWith('./') && !p.replace(/\\/g, '/').split('/').includes('..');
 
-function checkPluginSkills(entry, label, knownSkills) {
-  const sourceDir = normalizeRelative(entry.source);
-  if (entry.skills === undefined) {
-    return sourceDir === ''
-      ? [`${label}: a plugin whose source is the repo root must list its skills, or it loads every skill in ${SKILLS_DIR}/`]
-      : [];
-  }
+function checkEntrySkills(entry, label, plugin) {
+  if (entry.skills === undefined) return [];
   if (!Array.isArray(entry.skills) || entry.skills.some((s) => typeof s !== 'string')) {
     return [`${label}: skills must be an array of paths`];
   }
-  return entry.skills
-    .filter((s) => !knownSkills.has(normalizeRelative(path.posix.join(sourceDir || '.', s))))
-    .map((s) => `${label}: skill path "${s}" is not a skill folder in ${SKILLS_DIR}/`);
+  const known = new Set(plugin.skills);
+  return entry.skills.flatMap((s) => {
+    if (!isSafeRelativePath(s)) return [`${label}: skill path "${s}" must start with "./" and must not contain ".."`];
+    return known.has(normalizeRelative(path.posix.join(plugin.dir, s)))
+      ? []
+      : [`${label}: skill path "${s}" is not a skill folder in ${plugin.dir}/${SKILLS_DIR}/`];
+  });
 }
 
-function validatePluginEntry(entry, index, knownSkills) {
+// Claude Code reads MCP servers from the marketplace entry; they must say what mcp.json says.
+function checkEntryMcp(entry, label, plugin) {
+  if (plugin.claudeMcpServers === null) return []; // mcp.json is invalid and already reported
+  return isDeepStrictEqual(entry.mcpServers ?? {}, plugin.claudeMcpServers ?? {})
+    ? []
+    : [`${label}: mcpServers must match ${plugin.dir}/${MCP_CONFIG}: ${JSON.stringify(plugin.claudeMcpServers ?? {})}`];
+}
+
+function checkLocalEntry(entry, label, pluginsByDir) {
+  const plugin = pluginsByDir.get(normalizeRelative(entry.source));
+  if (!plugin) return [`${label}: source "${entry.source}" is not a plugin folder in ${PLUGINS_DIR}/`];
+  return [
+    ...(entry.name === plugin.name ? [] : [`${label}: name must match ${plugin.dir}/${PLUGIN_MANIFEST} ("${plugin.name}")`]),
+    ...checkEntrySkills(entry, label, plugin),
+    ...checkEntryMcp(entry, label, plugin),
+  ];
+}
+
+function validatePluginEntry(entry, index, pluginsByDir) {
   if (!isPlainObject(entry)) return report([`plugins[${index}] must be an object`]);
   const label = `plugins[${index}] (${entry.name ?? 'unnamed'})`;
   const nameErrors = checkName(entry.name, `${label} name`);
@@ -123,21 +153,41 @@ function validatePluginEntry(entry, index, knownSkills) {
   if (typeof entry.source !== 'string' || !isSafeRelativePath(entry.source)) {
     return report([...nameErrors, `${label}: source path must start with "./" and must not contain ".."`], warnings);
   }
-  return report([...nameErrors, ...checkPluginSkills(entry, label, knownSkills)], warnings);
+  return report([...nameErrors, ...checkLocalEntry(entry, label, pluginsByDir)], warnings);
 }
 
-function listedSkillPaths(plugins) {
-  return new Set(plugins
-    .filter((p) => isPlainObject(p) && typeof p.source === 'string' && Array.isArray(p.skills))
-    .flatMap((p) => p.skills.map((s) => normalizeRelative(path.posix.join(normalizeRelative(p.source) || '.', s)))));
+const localEntries = (entries) => entries.filter((p) => isPlainObject(p) && typeof p.source === 'string');
+
+// An entry without a skills list loads every skill in its plugin's skills/ folder.
+function listedSkillPaths(entries, pluginsByDir) {
+  return new Set(localEntries(entries).flatMap((entry) => {
+    const sourceDir = normalizeRelative(entry.source);
+    if (!Array.isArray(entry.skills)) return pluginsByDir.get(sourceDir)?.skills ?? [];
+    return entry.skills.map((s) => normalizeRelative(path.posix.join(sourceDir || '.', s)));
+  }));
 }
 
 function findDuplicates(values) {
   return [...new Set(values.filter((v, i) => values.indexOf(v) !== i))];
 }
 
-export function validateMarketplace(marketplace, skillPaths) {
-  const prefix = (r) => report(r.errors.map((e) => `${MARKETPLACE_PATH}: ${e}`), r.warnings.map((w) => `${MARKETPLACE_PATH}: ${w}`));
+function unlistedWarnings(entries, plugins, pluginsByDir) {
+  const sources = new Set(localEntries(entries).map((p) => normalizeRelative(p.source)));
+  const listed = listedSkillPaths(entries, pluginsByDir);
+  return [
+    ...plugins
+      .filter((p) => !sources.has(p.dir))
+      .map((p) => `${p.dir} has no entry, so Claude Code users cannot install it`),
+    ...plugins
+      .flatMap((p) => p.skills)
+      .filter((s) => !listed.has(s))
+      .map((s) => `${s} is not listed in any plugin entry, so Claude Code users cannot install it`),
+  ];
+}
+
+// plugins: [{ dir, name, skills: [skill paths], claudeMcpServers }] as loadPlugin returns them.
+export function validateMarketplace(marketplace, plugins) {
+  const prefix = (r) => report(prefixed(MARKETPLACE_PATH, r.errors), prefixed(MARKETPLACE_PATH, r.warnings));
   if (!isPlainObject(marketplace)) return prefix(report(['must be a JSON object']));
   const headerErrors = [
     ...checkName(marketplace.name, 'name'),
@@ -145,21 +195,17 @@ export function validateMarketplace(marketplace, skillPaths) {
   ];
   if (!Array.isArray(marketplace.plugins)) return prefix(report([...headerErrors, 'plugins must be an array']));
 
-  const knownSkills = new Set(skillPaths);
-  const pluginReports = marketplace.plugins.map((entry, i) => validatePluginEntry(entry, i, knownSkills));
+  const pluginsByDir = new Map(plugins.map((p) => [p.dir, p]));
+  const entryReports = marketplace.plugins.map((entry, i) => validatePluginEntry(entry, i, pluginsByDir));
   const duplicateErrors = findDuplicates(marketplace.plugins.map((p) => p?.name).filter(Boolean))
     .map((name) => `duplicate plugin name "${name}"`);
-  const listed = listedSkillPaths(marketplace.plugins);
-  const unlistedWarnings = skillPaths
-    .filter((s) => !listed.has(s))
-    .map((s) => `${s} is not listed in any plugin, so Claude Code users cannot install it`);
-
-  return prefix(mergeReports([report([...headerErrors, ...duplicateErrors], unlistedWarnings), ...pluginReports]));
+  const warnings = unlistedWarnings(marketplace.plugins, plugins, pluginsByDir);
+  return prefix(mergeReports([report([...headerErrors, ...duplicateErrors], warnings), ...entryReports]));
 }
 
-async function listSkillDirs(rootDir) {
+async function listDirs(dir) {
   try {
-    const entries = await readdir(path.join(rootDir, SKILLS_DIR), { withFileTypes: true });
+    const entries = await readdir(dir, { withFileTypes: true });
     return entries.filter((e) => e.isDirectory()).map((e) => e.name).sort();
   } catch (err) {
     if (err.code === 'ENOENT') return [];
@@ -167,85 +213,184 @@ async function listSkillDirs(rootDir) {
   }
 }
 
-async function validateSkillDir(rootDir, dirName) {
-  let markdown;
+async function exists(p) {
   try {
-    markdown = await readFile(path.join(rootDir, SKILLS_DIR, dirName, 'SKILL.md'), 'utf8');
+    await access(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Reads a JSON file. Returns { missing: true }, { error } or { data }.
+async function readJson(file) {
+  let text;
+  try {
+    text = await readFile(file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return report([`${SKILLS_DIR}/${dirName}: missing SKILL.md`]);
+    if (err.code === 'ENOENT') return { missing: true };
     throw err;
   }
+  try {
+    return { data: JSON.parse(text) };
+  } catch (err) {
+    return { error: `invalid JSON (${err.message})` };
+  }
+}
+
+async function loadManifest(rootDir, dir, dirName) {
+  const { missing, error, data } = await readJson(path.join(rootDir, dir, PLUGIN_MANIFEST));
+  if (missing) return { name: dirName, errors: [`${dir}: missing ${PLUGIN_MANIFEST}`] };
+  const where = `${dir}/${PLUGIN_MANIFEST}`;
+  if (error) return { name: dirName, errors: [`${where}: ${error}`] };
+  const errors = prefixed(where, validatePluginManifest(data, dirName));
+  const warnings = typeof data?.description === 'string' && PLACEHOLDER_PATTERN.test(data.description)
+    ? [`${where}: description still contains TODO`]
+    : [];
+  return { name: typeof data?.name === 'string' ? data.name : dirName, errors, warnings };
+}
+
+// claudeMcpServers: the Claude Code form of mcp.json; undefined when there is no mcp.json and
+// null when it is invalid.
+async function loadMcp(rootDir, dir) {
+  const { missing, error, data } = await readJson(path.join(rootDir, dir, MCP_CONFIG));
+  if (missing) return { claudeMcpServers: undefined, errors: [] };
+  const where = `${dir}/${MCP_CONFIG}`;
+  if (error) return { claudeMcpServers: null, errors: [`${where}: ${error}`] };
+  const schemaErrors = validateMcpConfig(data);
+  if (schemaErrors.length > 0) return { claudeMcpServers: null, errors: prefixed(where, schemaErrors) };
+  const { servers, errors } = toClaudeMcpServers(data.mcpServers);
+  return { claudeMcpServers: errors.length > 0 ? null : servers, errors: prefixed(where, errors) };
+}
+
+async function isFile(p) {
+  try {
+    return (await stat(p)).isFile();
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return false;
+    throw err;
+  }
+}
+
+// Agent Plugins §7.1: a skill is an immediate child of skills/ that holds a SKILL.md file.
+// Symlinked folders count too; other child folders are not skills.
+async function listSkillDirs(skillsDir) {
+  let entries;
+  try {
+    entries = await readdir(skillsDir, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === 'ENOENT') return { skills: [], others: [] };
+    throw err;
+  }
+  const candidates = entries.filter((e) => e.isDirectory() || e.isSymbolicLink()).map((e) => e.name).sort();
+  const hasSkillMd = await Promise.all(candidates.map((name) => isFile(path.join(skillsDir, name, 'SKILL.md'))));
+  return {
+    skills: candidates.filter((_, i) => hasSkillMd[i]),
+    others: candidates.filter((_, i) => !hasSkillMd[i]),
+  };
+}
+
+export async function loadPlugin(rootDir, dirName) {
+  const dir = `${PLUGINS_DIR}/${dirName}`;
+  const skillsDir = `${dir}/${SKILLS_DIR}`;
+  const [manifest, mcp, { skills, others }, hasLicense] = await Promise.all([
+    loadManifest(rootDir, dir, dirName),
+    loadMcp(rootDir, dir),
+    listSkillDirs(path.join(rootDir, skillsDir)),
+    exists(path.join(rootDir, dir, 'LICENSE')),
+  ]);
+  return {
+    plugin: {
+      dir,
+      name: manifest.name,
+      skills: skills.map((s) => `${skillsDir}/${s}`),
+      claudeMcpServers: mcp.claudeMcpServers,
+    },
+    report: report(
+      [...manifest.errors, ...mcp.errors],
+      [
+        ...(manifest.warnings ?? []),
+        ...(hasLicense ? [] : [`${dir}: no LICENSE; a plugin is installed on its own`]),
+        ...others.map((o) => `${skillsDir}/${o}: no SKILL.md, so agents do not load it as a skill`),
+      ],
+    ),
+  };
+}
+
+// Only called for folders listSkillDirs found a SKILL.md in.
+async function validateSkillDir(rootDir, skillPath) {
+  const markdown = await readFile(path.join(rootDir, skillPath, 'SKILL.md'), 'utf8');
   const { data, error } = extractFrontmatter(markdown);
   return error
-    ? report([`${SKILLS_DIR}/${dirName}/SKILL.md: ${error}`])
-    : validateSkillFrontmatter(data, dirName);
+    ? report([`${skillPath}/SKILL.md: ${error}`])
+    : validateSkillFrontmatter(data, skillPath);
 }
 
 // Every scripts/*.py the agent runs needs a PEP 723 header. Files starting with "_" are
 // helper modules imported by those scripts, so they are skipped.
-async function checkPythonScripts(rootDir, dirName) {
-  const scriptsDir = path.join(rootDir, SKILLS_DIR, dirName, 'scripts');
+async function checkPythonScripts(rootDir, skillPath) {
   let entries;
   try {
-    entries = await readdir(scriptsDir, { withFileTypes: true });
+    entries = await readdir(path.join(rootDir, skillPath, 'scripts'), { withFileTypes: true });
   } catch (err) {
     if (err.code === 'ENOENT') return report();
     throw err;
   }
   const runnable = entries.filter((e) => e.isFile() && e.name.endsWith('.py') && !e.name.startsWith('_'));
   const missing = await Promise.all(runnable.map(async (e) => {
-    const source = await readFile(path.join(scriptsDir, e.name), 'utf8');
+    const source = await readFile(path.join(rootDir, skillPath, 'scripts', e.name), 'utf8');
     return hasPep723Header(source) ? null : e.name;
   }));
   return report(missing
     .filter(Boolean)
-    .map((name) => `${SKILLS_DIR}/${dirName}/scripts/${name}: missing PEP 723 header (# /// script ... # ///)`));
+    .map((name) => `${skillPath}/scripts/${name}: missing PEP 723 header (# /// script ... # ///)`));
 }
 
 // Installs copy the whole skill folder, so tests kept inside it would ship to every user.
-async function checkNoTestsFolder(rootDir, dirName) {
-  try {
-    await access(path.join(rootDir, SKILLS_DIR, dirName, 'tests'));
-  } catch {
-    return report();
-  }
-  return report([`${SKILLS_DIR}/${dirName}/tests: installs would ship it; move the tests to ${TESTS_DIR}/${dirName}/`]);
+async function checkNoTestsFolder(rootDir, skillPath) {
+  if (!await exists(path.join(rootDir, skillPath, 'tests'))) return report();
+  const skillName = path.posix.basename(skillPath);
+  return report([`${skillPath}/tests: installs would ship it; move the tests to ${TESTS_DIR}/${skillName}/`]);
 }
 
-async function checkEvalsExist(rootDir, dirName) {
-  const evalPath = `${EVALS_DIR}/${dirName}/${TRIGGERS_FILE}`;
-  try {
-    await access(path.join(rootDir, evalPath));
-    return report();
-  } catch {
-    return report([], [`${SKILLS_DIR}/${dirName}: no trigger evals at ${evalPath}`]);
-  }
+async function checkEvalsExist(rootDir, skillPath) {
+  const evalPath = `${EVALS_DIR}/${path.posix.basename(skillPath)}/${TRIGGERS_FILE}`;
+  return await exists(path.join(rootDir, evalPath))
+    ? report()
+    : report([], [`${skillPath}: no trigger evals at ${evalPath}`]);
 }
 
-async function validateMarketplaceFile(rootDir, skillPaths) {
-  let text;
-  try {
-    text = await readFile(path.join(rootDir, MARKETPLACE_PATH), 'utf8');
-  } catch (err) {
-    if (err.code === 'ENOENT') return report([`${MARKETPLACE_PATH}: file is missing`]);
-    throw err;
-  }
-  try {
-    return validateMarketplace(JSON.parse(text), skillPaths);
-  } catch (err) {
-    if (err instanceof SyntaxError) return report([`${MARKETPLACE_PATH}: invalid JSON (${err.message})`]);
-    throw err;
-  }
+// tests/<skill>/ and evals/<skill>/ are keyed by skill name, so names must be unique repo-wide.
+function checkUniqueSkillNames(skillPaths) {
+  return report(findDuplicates(skillPaths.map((s) => path.posix.basename(s)))
+    .map((name) => `skill name "${name}" is used by more than one plugin`));
 }
+
+async function validateMarketplaceFile(rootDir, plugins) {
+  const { missing, error, data } = await readJson(path.join(rootDir, MARKETPLACE_PATH));
+  if (missing) return report([`${MARKETPLACE_PATH}: file is missing`]);
+  if (error) return report([`${MARKETPLACE_PATH}: ${error}`]);
+  return validateMarketplace(data, plugins);
+}
+
+const validateSkill = async (rootDir, skillPath) => mergeReports(await Promise.all([
+  validateSkillDir(rootDir, skillPath),
+  checkPythonScripts(rootDir, skillPath),
+  checkNoTestsFolder(rootDir, skillPath),
+  checkEvalsExist(rootDir, skillPath),
+]));
 
 export async function validateRepo(rootDir) {
-  const skillDirs = await listSkillDirs(rootDir);
+  const loaded = await Promise.all(
+    (await listDirs(path.join(rootDir, PLUGINS_DIR))).map((d) => loadPlugin(rootDir, d)),
+  );
+  const plugins = loaded.map((l) => l.plugin);
+  const skillPaths = plugins.flatMap((p) => p.skills);
   const reports = await Promise.all([
-    ...skillDirs.map((d) => validateSkillDir(rootDir, d)),
-    ...skillDirs.map((d) => checkPythonScripts(rootDir, d)),
-    ...skillDirs.map((d) => checkNoTestsFolder(rootDir, d)),
-    validateMarketplaceFile(rootDir, skillDirs.map((d) => `${SKILLS_DIR}/${d}`)),
-    ...skillDirs.map((d) => checkEvalsExist(rootDir, d)),
+    ...loaded.map((l) => l.report),
+    ...skillPaths.map((s) => validateSkill(rootDir, s)),
+    checkUniqueSkillNames(skillPaths),
+    validateMarketplaceFile(rootDir, plugins),
   ]);
   return mergeReports(reports);
 }

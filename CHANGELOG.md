@@ -1,6 +1,17 @@
 # Changelog
 
-Changes per skill. Versions match `metadata.version` in each `SKILL.md`; release tags are `<skill>@v<version>`.
+Changes per plugin and per skill. Plugin versions match `version` in `plugins/<plugin>/plugin.json`
+and skill versions match `metadata.version` in each `SKILL.md`; release tags are `<plugin>@v<version>`
+or `<skill>@v<version>`.
+
+## opensandbox (plugin)
+
+### 0.1.0 (unreleased)
+
+- First version, as an Agent Plugins 1.1.0 package: `plugin.json`, the three `opensandbox-*` skills
+  in `skills/` and the `opensandbox-mcp` server in `mcp.json`.
+- Claude Code marketplace renamed from `agent-skills`, which Claude Code reserves for Anthropic, to
+  `tonylibs`: install with `/plugin install opensandbox@tonylibs`.
 
 ## opensandbox-server
 

@@ -14,9 +14,10 @@
     "test": "npm run test:tooling && npm run test:skills",
     "test:tooling": "node --test",
     "test:skills": "uv run --python 3.11 --with pytest pytest tests -q -p no:cacheprovider --import-mode=importlib",
-    "test:coverage": "node --test --experimental-test-coverage && uv run --python 3.11 --with pytest --with pytest-cov pytest tests -q -p no:cacheprovider --import-mode=importlib --cov=skills --cov-report=term-missing"
+    "test:coverage": "node --test --experimental-test-coverage && uv run --python 3.11 --with pytest --with pytest-cov pytest tests -q -p no:cacheprovider --import-mode=importlib --cov=plugins --cov-report=term-missing"
   },
   "devDependencies": {
+    "ajv": "^8.20.0",
     "yaml": "^2.9.1"
   }
 }

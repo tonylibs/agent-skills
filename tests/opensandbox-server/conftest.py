@@ -11,7 +11,11 @@ import pytest
 
 TESTS_DIR = Path(__file__).resolve().parent
 # Tests live in tests/<skill>/, outside the skill folder, so installs do not ship them.
-SCRIPTS_DIR = TESTS_DIR.parents[1] / "skills" / TESTS_DIR.name / "scripts"
+# The skill sits in plugins/<plugin>/skills/<skill>/; skill names are unique across plugins.
+_matches = sorted((TESTS_DIR.parents[1] / "plugins").glob(f"*/skills/{TESTS_DIR.name}/scripts"))
+if len(_matches) != 1:
+    raise RuntimeError(f"expected one plugins/*/skills/{TESTS_DIR.name}/scripts folder, found {len(_matches)}")
+SCRIPTS_DIR = _matches[0]
 sys.path[:0] = [str(SCRIPTS_DIR), str(TESTS_DIR)]
 
 
