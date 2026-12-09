@@ -1,0 +1,8 @@
+node_modules/
+coverage/
+__pycache__/
+.pytest_cache/
+*.pyc
+.DS_Store
+Thumbs.db
+.coverage

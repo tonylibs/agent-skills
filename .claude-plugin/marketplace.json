@@ -1,0 +1,27 @@
+{
+  "name": "agent-skills",
+  "owner": {
+    "name": "your-name"
+  },
+  "metadata": {
+    "description": "Agent skills installable into any project"
+  },
+  "plugins": [
+    {
+      "name": "opensandbox",
+      "description": "Run code in local OpenSandbox sandboxes: start the server through uv, manage sandboxes and run commands through opensandbox-mcp.",
+      "source": "./",
+      "skills": [
+        "./skills/opensandbox-server",
+        "./skills/opensandbox-sandboxes",
+        "./skills/opensandbox-exec"
+      ],
+      "mcpServers": {
+        "opensandbox": {
+          "command": "uvx",
+          "args": ["opensandbox-mcp", "--request-timeout-seconds", "120"]
+        }
+      }
+    }
+  ]
+}

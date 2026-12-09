@@ -1,0 +1,35 @@
+name: release
+
+# Push a tag such as code-sandbox@v0.1.0 to publish a GitHub release for that skill.
+on:
+  push:
+    tags: ['*@v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run validate
+      - run: npm test
+      - name: Check tag matches SKILL.md version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          skill="${TAG%@v*}"
+          version="${TAG##*@v}"
+          grep -Eq "^  version: \"?${version}\"?$" "skills/${skill}/SKILL.md" \
+            || { echo "skills/${skill}/SKILL.md metadata.version is not ${version}"; exit 1; }
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" --title "$TAG" --generate-notes

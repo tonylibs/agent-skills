@@ -1,0 +1,16 @@
+{
+  "skill": "opensandbox-server",
+  "should_trigger": [
+    "Start the OpenSandbox server",
+    "Is opensandbox running on my machine?",
+    "sandbox_create fails with connection refused to localhost:8080, can you fix it?",
+    "Set up OpenSandbox so you can run code in sandboxes",
+    "Stop the local sandbox server, I'm done for today"
+  ],
+  "should_not_trigger": [
+    "Start the dev server for this Next.js app",
+    "Run docker compose up",
+    "Is the Postgres container healthy?",
+    "Install uv on this machine"
+  ]
+}

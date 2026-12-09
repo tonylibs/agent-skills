@@ -1,0 +1,16 @@
+{
+  "skill": "opensandbox-sandboxes",
+  "should_trigger": [
+    "Create a Python 3.11 sandbox for me",
+    "List the sandboxes you created",
+    "Keep that sandbox alive for another hour",
+    "Clean up all the sandboxes from this session",
+    "Give me an isolated container where I can try this library"
+  ],
+  "should_not_trigger": [
+    "Create a Docker image for this service",
+    "List running Kubernetes pods",
+    "Kill the process on port 3000",
+    "Write a Dockerfile for a Python app"
+  ]
+}

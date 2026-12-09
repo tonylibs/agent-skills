@@ -1,0 +1,16 @@
+{
+  "skill": "opensandbox-exec",
+  "should_trigger": [
+    "Run this script in a sandbox, not on my machine",
+    "Try this untrusted code in an isolated environment and show me the output",
+    "Install pandas in the sandbox and run the analysis there",
+    "Run the test suite of this repo inside a container",
+    "Execute this snippet in the sandbox and tell me the exit code"
+  ],
+  "should_not_trigger": [
+    "Run the unit tests of this project",
+    "Execute npm run build",
+    "Explain what this function does",
+    "Run this SQL query against the staging database"
+  ]
+}
