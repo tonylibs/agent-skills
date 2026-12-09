@@ -24,6 +24,7 @@ SERVER_NAME = "opensandbox"
 RUN_TIMEOUT_SECONDS = 300  # the first uvx run downloads the package
 # opensandbox-mcp waits 30 s per request by default; starting a sandbox container can take longer.
 REQUEST_TIMEOUT_SECONDS = 120
+SETUP_REFERENCE = "references/mcp-setup.md in the opensandbox-server skill"
 
 
 def mcp_command(which: osb.Which = shutil.which) -> list[str] | None:
@@ -34,21 +35,39 @@ def mcp_command(which: osb.Which = shutil.which) -> list[str] | None:
     return [uvx, "opensandbox-mcp"] if uvx else None
 
 
-def setup_instructions(domain: str, *, via_uvx: bool = True) -> str:
-    """Registration steps for the launcher that was checked: `uvx opensandbox-mcp`, or the installed one."""
+def server_launch(domain: str, *, via_uvx: bool = True) -> tuple[str, list[str]]:
+    """Command and arguments that start opensandbox-mcp: through `uvx`, or the installed binary."""
     args = ["--request-timeout-seconds", str(REQUEST_TIMEOUT_SECONDS)]
     if domain != osb.DEFAULT_DOMAIN:
         args = [*args, "--domain", domain]
-    command, command_args = ("uvx", ["opensandbox-mcp", *args]) if via_uvx else ("opensandbox-mcp", args)
-    snippet = {"mcpServers": {SERVER_NAME: {"command": command, "args": command_args}}}
-    return (
-        "Claude Code: installing the `opensandbox` plugin from this marketplace registers it for you. Otherwise:\n"
-        f"  claude mcp add {SERVER_NAME} -- {' '.join([command, *command_args])}\n"
-        "Then restart the agent so it loads the sandbox_* and command_* tools.\n"
-        f"If the server config has an api_key, also set {osb.ENV_API_KEY} for the agent, or add --api-key.\n"
-        "Other agents: add this to their MCP config file:\n"
-        f"{json.dumps(snippet, indent=2)}"
-    )
+    return ("uvx", ["opensandbox-mcp", *args]) if via_uvx else ("opensandbox-mcp", args)
+
+
+def json_config(command: str, args: list[str]) -> dict:
+    """The `mcpServers` entry that Cursor, Gemini CLI and most JSON-configured agents read."""
+    return {"mcpServers": {SERVER_NAME: {"command": command, "args": args}}}
+
+
+def setup_instructions(domain: str, *, via_uvx: bool = True) -> str:
+    """Agent-neutral registration steps for the launcher that was checked."""
+    command, args = server_launch(domain, via_uvx=via_uvx)
+    line = " ".join([command, *args])
+    return "\n".join([
+        f"Register it with your agent as a stdio MCP server named `{SERVER_NAME}` that runs:",
+        f"  {line}",
+        "",
+        "Agents with an `mcp add` command:",
+        f"  Claude Code: claude mcp add {SERVER_NAME} -- {line}",
+        "               (the `opensandbox` Claude Code plugin registers it for you)",
+        f"  Codex:       codex mcp add {SERVER_NAME} -- {line}",
+        "",
+        "Agents with an `mcpServers` JSON config (Cursor, Gemini CLI, ...):",
+        json.dumps(json_config(command, args), indent=2),
+        "",
+        f"Other formats (OpenCode, VS Code / GitHub Copilot, Codex config.toml): see {SETUP_REFERENCE}.",
+        f"If the server config has an api_key, also set {osb.ENV_API_KEY} for the agent, or add --api-key.",
+        "Then restart the agent so it loads the sandbox_* and command_* tools.",
+    ])
 
 
 def main(argv: list[str] | None = None) -> int:

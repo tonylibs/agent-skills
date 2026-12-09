@@ -3,7 +3,7 @@ name: opensandbox-server
 description: "Check, start and stop a local OpenSandbox server (opensandbox-server run through uv on Docker), and check that the opensandbox-mcp tools are set up. Use before creating OpenSandbox sandboxes, when sandbox_* or command_* tools fail to reach localhost:8080, or when the user asks to start, stop or set up OpenSandbox."
 compatibility: "Needs uv (https://docs.astral.sh/uv/) and a running Docker daemon. Scripts are Python 3.11+ standard library, run with uv run."
 metadata:
-  version: 0.1.0
+  version: 0.1.1
 ---
 
 # OpenSandbox server
@@ -45,8 +45,10 @@ Do not run them with `python` directly: on Windows `python` often opens the Micr
 ## Ensure the MCP tools are available
 
 The sandbox work uses the `opensandbox-mcp` tools (`sandbox_create`, `command_run`, ...). If you
-do not have those tools, run `check_mcp.py` and give the user the registration step it prints.
-The agent must be restarted after registering, so stop there and tell the user.
+do not have those tools, run `check_mcp.py`. It prints the server command and how to register it
+with several agents. Give the user the form for the agent you are running in; for formats it does
+not print, read [references/mcp-setup.md](references/mcp-setup.md). The agent must be restarted
+after registering, so stop there and tell the user.
 
 ## Stop the server
 
@@ -60,3 +62,5 @@ sandboxes. Kill the sandboxes you created first (see `opensandbox-sandboxes`), t
   port, or to change the server config.
 - [references/troubleshooting.md](references/troubleshooting.md): read when `start_server.py`
   exits 1 or sandbox creation fails.
+- [references/mcp-setup.md](references/mcp-setup.md): read when registering `opensandbox-mcp`
+  with an agent whose config format `check_mcp.py` does not print.

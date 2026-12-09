@@ -31,17 +31,31 @@ Replace `<owner>` with the GitHub account that hosts this repo.
 /plugin install opensandbox@agent-skills
 ```
 
-**Any agent**, using the [skills CLI](https://skills.sh):
+**Any agent**, using the [skills CLI](https://skills.sh). `-a universal` installs into the shared
+`.agents/skills/` folder that Codex, GitHub Copilot, OpenCode and other agents read; add `-g` for
+`~/.agents/skills/` instead of the project. Claude Code reads `.claude/skills/`, so use
+`-a claude-code` there (or the plugin above).
 
 ```
-npx skills add <owner>/agent-skills --skill opensandbox-server --skill opensandbox-sandboxes --skill opensandbox-exec
+npx skills add <owner>/agent-skills --skill 'opensandbox-*' -a universal
 ```
 
-Then register the MCP server with your agent: `uvx opensandbox-mcp --request-timeout-seconds 120`
-over stdio. The `opensandbox-server` skill's `check_mcp.py` prints the exact config.
+**By hand:** copy the `skills/opensandbox-*` folders into `.agents/skills/` (or `.claude/skills/`
+for Claude Code).
 
-**By hand:** copy the `skills/opensandbox-*` folders into your project's `.claude/skills/`
-(Claude Code) or `.agents/skills/` folder.
+### Register the MCP server
+
+The Claude Code plugin does this for you. Every other install route needs the `opensandbox-mcp`
+server registered with your agent as a stdio MCP server named `opensandbox`:
+
+```
+uvx opensandbox-mcp --request-timeout-seconds 120
+```
+
+For example `codex mcp add opensandbox -- uvx opensandbox-mcp --request-timeout-seconds 120`.
+[mcp-setup.md](skills/opensandbox-server/references/mcp-setup.md) has the config for Codex,
+Gemini CLI, Cursor, OpenCode and VS Code. The `opensandbox-server` skill's `check_mcp.py` prints it
+with your server address filled in.
 
 ## Layout
 
