@@ -6,6 +6,8 @@ Changes per skill. Versions match `metadata.version` in each `SKILL.md`; release
 
 ### 0.1.1 (unreleased)
 
+- `license: MIT` in the frontmatter. Script tests moved to the repo's `tests/opensandbox-server/`, so
+  installs no longer copy them.
 - `check_mcp.py` prints agent-neutral setup: the plain server command first, then Claude Code and
   Codex commands and the `mcpServers` JSON. New `references/mcp-setup.md` covers Codex TOML,
   Gemini CLI, Cursor, OpenCode and VS Code.
@@ -18,10 +20,10 @@ Changes per skill. Versions match `metadata.version` in each `SKILL.md`; release
 
 ### 0.1.0 (unreleased)
 
-- First version.
+- First version. MIT license.
 
 ## opensandbox-exec
 
 ### 0.1.0 (unreleased)
 
-- First version.
+- First version. MIT license.

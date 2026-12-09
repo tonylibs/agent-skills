@@ -2,6 +2,7 @@
 name: opensandbox-sandboxes
 description: "Create, find, extend and delete OpenSandbox sandboxes (isolated Docker containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill. Use when the user wants an isolated environment or container to run code in, or asks to list, keep alive or clean up sandboxes."
 compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill)."
+license: MIT
 metadata:
   version: 0.1.0
 ---

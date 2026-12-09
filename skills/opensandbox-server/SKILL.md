@@ -2,6 +2,7 @@
 name: opensandbox-server
 description: "Check, start and stop a local OpenSandbox server (opensandbox-server run through uv on Docker), and check that the opensandbox-mcp tools are set up. Use before creating OpenSandbox sandboxes, when sandbox_* or command_* tools fail to reach localhost:8080, or when the user asks to start, stop or set up OpenSandbox."
 compatibility: "Needs uv (https://docs.astral.sh/uv/) and a running Docker daemon. Scripts are Python 3.11+ standard library, run with uv run."
+license: MIT
 metadata:
   version: 0.1.1
 ---

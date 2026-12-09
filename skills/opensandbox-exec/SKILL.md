@@ -2,6 +2,7 @@
 name: opensandbox-exec
 description: "Run code and shell commands inside an OpenSandbox sandbox with the opensandbox-mcp tool command_run, and move files in and out with file_write and file_read. Use when the user asks to run, test or try code in a sandbox, container or isolated environment instead of on their own machine."
 compatibility: "Needs the opensandbox-mcp MCP server, a running OpenSandbox server and a sandbox (see the opensandbox-server and opensandbox-sandboxes skills)."
+license: MIT
 metadata:
   version: 0.1.0
 ---

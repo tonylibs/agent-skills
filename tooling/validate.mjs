@@ -9,6 +9,7 @@ import { parse as parseYaml } from 'yaml';
 
 export const SKILLS_DIR = 'skills';
 export const EVALS_DIR = 'evals';
+export const TESTS_DIR = 'tests';
 export const TRIGGERS_FILE = 'triggers.json';
 export const MARKETPLACE_PATH = '.claude-plugin/marketplace.json';
 
@@ -65,6 +66,9 @@ function checkOptionalFields(data) {
   return [
     ...(compatibilityOk ? [] : [`compatibility must be a string of at most ${MAX_COMPATIBILITY_LENGTH} characters`]),
     ...(data.metadata === undefined || isPlainObject(data.metadata) ? [] : ['metadata must be a mapping']),
+    ...(data.license === undefined || (typeof data.license === 'string' && data.license.trim())
+      ? []
+      : ['license must be a non-empty string']),
   ];
 }
 
@@ -198,6 +202,16 @@ async function checkPythonScripts(rootDir, dirName) {
     .map((name) => `${SKILLS_DIR}/${dirName}/scripts/${name}: missing PEP 723 header (# /// script ... # ///)`));
 }
 
+// Installs copy the whole skill folder, so tests kept inside it would ship to every user.
+async function checkNoTestsFolder(rootDir, dirName) {
+  try {
+    await access(path.join(rootDir, SKILLS_DIR, dirName, 'tests'));
+  } catch {
+    return report();
+  }
+  return report([`${SKILLS_DIR}/${dirName}/tests: installs would ship it; move the tests to ${TESTS_DIR}/${dirName}/`]);
+}
+
 async function checkEvalsExist(rootDir, dirName) {
   const evalPath = `${EVALS_DIR}/${dirName}/${TRIGGERS_FILE}`;
   try {
@@ -229,6 +243,7 @@ export async function validateRepo(rootDir) {
   const reports = await Promise.all([
     ...skillDirs.map((d) => validateSkillDir(rootDir, d)),
     ...skillDirs.map((d) => checkPythonScripts(rootDir, d)),
+    ...skillDirs.map((d) => checkNoTestsFolder(rootDir, d)),
     validateMarketplaceFile(rootDir, skillDirs.map((d) => `${SKILLS_DIR}/${d}`)),
     ...skillDirs.map((d) => checkEvalsExist(rootDir, d)),
   ]);

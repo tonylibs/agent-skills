@@ -14,7 +14,9 @@ Repo of agent skills published for others to install. See README.md for layout a
   (`# /// script` ... `# ///`, checked by the validator). The agent runs them with
   `uv run <skill-folder>/scripts/<name>.py`. Helper modules the scripts import start with `_`.
   State what a skill needs (uv, Docker, ...) in its `compatibility` frontmatter field.
-- Script tests go in the skill's `tests/` folder (pytest; `conftest.py` puts `scripts/` on the path).
+- Script tests go in `tests/<skill-name>/`, never inside the skill folder: installs copy the whole
+  skill folder, so tests there would ship to users (the validator rejects `skills/<name>/tests`).
+  pytest; `conftest.py` puts `skills/<skill-name>/scripts/` on the path.
   They must pass on Windows, macOS and Linux: CI runs all three.
 - `tooling/` (validator, generator) stays Node. It never ships to users.
 - Keep `SKILL.md` short. Detail goes in `references/`, which the agent reads only when SKILL.md tells it to.

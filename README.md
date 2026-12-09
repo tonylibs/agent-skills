@@ -63,7 +63,7 @@ skills/<name>/                    one folder per skill; the folder name must equ
   SKILL.md                        frontmatter (name, description) + instructions
   scripts/                        Python scripts the agent runs with `uv run` (stdlib only, PEP 723 header)
   references/                     longer docs the agent reads only when needed
-  tests/                          pytest tests for scripts/
+tests/<name>/                     pytest tests for the skill's scripts/ (kept outside skills/ so installs skip them)
 evals/<name>/triggers.json        prompts that should and should not load the skill
 template/                         starting point for new skills
 tooling/                          validator and new-skill generator (Node; not shipped)
@@ -86,3 +86,7 @@ Rules:
 - The `description` decides when an agent loads the skill. Say what it does and when to use it.
 - Keep `SKILL.md` short. Move long material into `references/`.
 - Bump `metadata.version` in `SKILL.md` and add a `CHANGELOG.md` line when a skill changes. Tag releases `<skill>@v<version>`, e.g. `opensandbox-server@v0.1.0`.
+
+## License
+
+[MIT](LICENSE)

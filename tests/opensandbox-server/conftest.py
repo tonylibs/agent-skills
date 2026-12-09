@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 TESTS_DIR = Path(__file__).resolve().parent
-SCRIPTS_DIR = TESTS_DIR.parent / "scripts"
+# Tests live in tests/<skill>/, outside the skill folder, so installs do not ship them.
+SCRIPTS_DIR = TESTS_DIR.parents[1] / "skills" / TESTS_DIR.name / "scripts"
 sys.path[:0] = [str(SCRIPTS_DIR), str(TESTS_DIR)]
 
 

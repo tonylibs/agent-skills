@@ -95,6 +95,15 @@ describe('validateSkillFrontmatter', () => {
     assert.match(errors[0], /metadata must be a mapping/);
   });
 
+  test('accepts a license string', () => {
+    assert.deepEqual(validateSkillFrontmatter({ ...valid, license: 'MIT' }, 'alpha').errors, []);
+  });
+
+  test('requires license to be a non-empty string', () => {
+    const { errors } = validateSkillFrontmatter({ ...valid, license: ['MIT'] }, 'alpha');
+    assert.match(errors[0], /license must be a non-empty string/);
+  });
+
   test('warns when the description is still a TODO placeholder', () => {
     const result = validateSkillFrontmatter({ ...valid, description: 'TODO: fill in' }, 'alpha');
     assert.deepEqual(result.errors, []);
@@ -232,6 +241,15 @@ describe('validateRepo', () => {
     const { errors } = await validateRepo(root);
     assert.equal(errors.length, 1);
     assert.match(errors[0], /skills\/alpha\/scripts\/bad\.py: missing PEP 723/);
+  });
+
+  test('rejects a tests folder inside a skill, since installs would ship it', async (t) => {
+    const root = await makeRepo({ skillMd: '---\nname: alpha\ndescription: Does alpha.\n---\n' });
+    t.after(() => rm(root, { recursive: true, force: true }));
+    await mkdir(path.join(root, 'skills', 'alpha', 'tests'));
+    const { errors } = await validateRepo(root);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /skills\/alpha\/tests: .*tests\/alpha\//);
   });
 
   test('warns when a skill has no trigger evals', async (t) => {
