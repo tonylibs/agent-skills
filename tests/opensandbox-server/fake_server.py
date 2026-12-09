@@ -11,8 +11,10 @@ import json
 import os
 import sys
 import tomllib
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+
+from support import FastBindHTTPServer  # this script's folder is on sys.path when run directly
 
 INIT_CONFIG_TEXT = """[server]
 host = "127.0.0.1"
@@ -42,7 +44,7 @@ def main(argv: list[str]) -> int:
         return 0
     config = tomllib.loads(Path(argv[argv.index("--config") + 1]).read_text(encoding="utf-8"))
     server = config["server"]
-    HTTPServer((server["host"], int(server["port"])), Handler).serve_forever()
+    FastBindHTTPServer((server["host"], int(server["port"])), Handler).serve_forever()
     return 0
 
 

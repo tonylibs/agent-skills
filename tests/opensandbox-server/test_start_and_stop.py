@@ -22,6 +22,12 @@ def write_config(path: Path, port: int, *, host: str = "127.0.0.1", api_key: str
     return path
 
 
+def server_log() -> str:
+    """The started server's log, for assertion messages."""
+    log = osb.state_dir() / osb.LOG_FILE
+    return log.read_text(encoding="utf-8", errors="replace") if log.exists() else "(no server log)"
+
+
 def finished_pid() -> int:
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
@@ -208,7 +214,7 @@ class TestStartServerMain:
         port = free_port()
         config = write_config(tmp_path / "s.toml", port, api_key="secret")
 
-        assert start_server.main(["--config", str(config), "--wait", "30"]) == start_server.EXIT_OK
+        assert start_server.main(["--config", str(config), "--wait", "30"]) == start_server.EXIT_OK, server_log()
         record = osb.read_pid_record()
         assert record is not None and osb.is_same_process(record)
         assert check_server.main(["--domain", f"127.0.0.1:{port}"]) == check_server.EXIT_HEALTHY
@@ -224,7 +230,8 @@ class TestStartServerMain:
         config = tmp_path / "sub" / "new.toml"
         monkeypatch.setenv("FAKE_SERVER_PORT", str(port))
 
-        assert start_server.main(["--config", str(config), "--allow-no-api-key", "--wait", "30"]) == start_server.EXIT_OK
+        assert start_server.main(["--config", str(config), "--allow-no-api-key", "--wait", "30"]) == start_server.EXIT_OK, \
+            server_log()
         try:
             text = config.read_text(encoding="utf-8")
             assert 'publish_host = "127.0.0.1"' in text and "# publish_host" not in text

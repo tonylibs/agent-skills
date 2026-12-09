@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,8 @@ if len(_matches) != 1:
     raise RuntimeError(f"expected one plugins/*/skills/{TESTS_DIR.name}/scripts folder, found {len(_matches)}")
 SCRIPTS_DIR = _matches[0]
 sys.path[:0] = [str(SCRIPTS_DIR), str(TESTS_DIR)]
+
+from support import FastBindHTTPServer  # noqa: E402 (needs TESTS_DIR on sys.path)
 
 
 class _HealthHandler(BaseHTTPRequestHandler):
@@ -39,7 +41,7 @@ class _HealthHandler(BaseHTTPRequestHandler):
 @pytest.fixture
 def health_server():
     """A local HTTP server whose /health response each test can set."""
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _HealthHandler)
+    server = FastBindHTTPServer(("127.0.0.1", 0), _HealthHandler)
     server.status_code = 200
     server.body = json.dumps({"status": "healthy"})
     thread = threading.Thread(target=server.serve_forever, daemon=True)
