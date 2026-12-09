@@ -1,6 +1,6 @@
 name: release
 
-# Push a tag such as code-sandbox@v0.1.0 to publish a GitHub release for that skill.
+# Push a tag such as opensandbox-server@v0.1.0 to publish a GitHub release for that skill.
 on:
   push:
     tags: ['*@v*']

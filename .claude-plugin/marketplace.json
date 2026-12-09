@@ -1,7 +1,7 @@
 {
   "name": "agent-skills",
   "owner": {
-    "name": "your-name"
+    "name": "tonylibs"
   },
   "metadata": {
     "description": "Agent skills installable into any project"

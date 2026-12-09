@@ -21,13 +21,11 @@ previous one when its step is missing.
 
 ## Install
 
-Replace `<owner>` with the GitHub account that hosts this repo.
-
 **Claude Code:** the `opensandbox` plugin installs all three skills and registers the
 `opensandbox-mcp` server.
 
 ```
-/plugin marketplace add <owner>/agent-skills
+/plugin marketplace add tonylibs/agent-skills
 /plugin install opensandbox@agent-skills
 ```
 
@@ -37,7 +35,7 @@ Replace `<owner>` with the GitHub account that hosts this repo.
 `-a claude-code` there (or the plugin above).
 
 ```
-npx skills add <owner>/agent-skills --skill 'opensandbox-*' -a universal
+npx skills add tonylibs/agent-skills --skill 'opensandbox-*' -a universal
 ```
 
 **By hand:** copy the `skills/opensandbox-*` folders into `.agents/skills/` (or `.claude/skills/`
