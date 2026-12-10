@@ -94,6 +94,8 @@ npm run new-skill -- my-skill                 # new plugin plugins/my-skill hold
 npm run new-skill -- my-skill --plugin group  # add skill my-skill to plugin plugins/group
 npm run validate                              # check plugin.json, mcp.json, every SKILL.md, script headers, marketplace.json
 npm test                                      # tooling tests (Node) and skill script tests (pytest via uv)
+npm run test:install                          # install every plugin into a temp project, as copied skills and
+                                              # as a Claude Code plugin, and run each script there (needs the claude CLI)
 ```
 
 Rules:

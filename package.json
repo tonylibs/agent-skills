@@ -13,6 +13,7 @@
     "new-skill": "node tooling/new-skill.mjs",
     "test": "npm run test:tooling && npm run test:skills",
     "test:tooling": "node --test",
+    "test:install": "node tooling/install-smoke.mjs",
     "test:skills": "uv run --python 3.11 --with pytest pytest tests -q -p no:cacheprovider --import-mode=importlib",
     "test:coverage": "node --test --experimental-test-coverage && uv run --python 3.11 --with pytest --with pytest-cov pytest tests -q -p no:cacheprovider --import-mode=importlib --cov=plugins --cov-report=term-missing"
   },
