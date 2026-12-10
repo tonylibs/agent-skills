@@ -25,3 +25,22 @@ jobs:
       - run: npm ci
       - run: npm run validate
       - run: npm test
+
+  install:
+    # Installs the plugins into a throwaway project the ways README.md describes (skill folders
+    # copied, and the Claude Code plugin) and runs each skill script from the installed copy.
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - run: npm install -g @anthropic-ai/claude-code@stable
+      - run: npm run test:install

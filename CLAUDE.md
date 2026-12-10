@@ -14,7 +14,8 @@ Repo of agent skills published for others to install, grouped into plugins. See 
 - MCP servers: edit the plugin's `mcp.json` and the `mcpServers` of its marketplace entry together.
   Claude Code reads only the entry; `npm run validate` fails when they differ.
 - After any change to a skill, a plugin or `.claude-plugin/marketplace.json`, run `npm run validate`
-  and `npm test`. `claude plugin validate .` checks the marketplace against Claude Code itself.
+  and `npm test`. `claude plugin validate .` checks the marketplace against Claude Code itself;
+  `npm run test:install` installs the plugins into a temp project the README's ways (CI runs it too).
 - Each skill folder is installed on its own. No imports across skill folders or from `tooling/`.
 - Skill names are unique across all plugins (`tests/` and `evals/` are keyed by them).
 - Skill scripts are Python 3.11+, standard library only, with a PEP 723 header
