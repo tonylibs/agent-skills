@@ -17,7 +17,7 @@ skills in `skills/`, and its MCP servers in `mcp.json`.
 | Skill | What it does |
 |---|---|
 | [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks, starts (through uv) and stops the local server; checks the MCP setup |
-| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a Docker volume |
 | [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
 The flow: server running → sandbox created → code run in it. Each skill sends the agent to the
@@ -73,7 +73,7 @@ plugins/<plugin>/                 one Agent Plugins package per folder
   LICENSE                         copy of the repo LICENSE; a plugin is installed on its own
   skills/<name>/                  one folder per skill; the folder name must equal `name` in SKILL.md
     SKILL.md                      frontmatter (name, description) + instructions
-    scripts/                      Python scripts the agent runs with `uv run` (stdlib only, PEP 723 header)
+    scripts/                      Python scripts the agent runs with `uv run` (PEP 723 header; stdlib unless it declares dependencies)
     references/                   longer docs the agent reads only when needed
 tests/<name>/                     pytest tests for a skill's scripts/ (kept outside plugins/ so installs skip them)
 evals/<name>/triggers.json        prompts that should and should not load the skill

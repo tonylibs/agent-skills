@@ -18,7 +18,9 @@ Repo of agent skills published for others to install, grouped into plugins. See 
   `npm run test:install` installs the plugins into a temp project the README's ways (CI runs it too).
 - Each skill folder is installed on its own. No imports across skill folders or from `tooling/`.
 - Skill names are unique across all plugins (`tests/` and `evals/` are keyed by them).
-- Skill scripts are Python 3.11+, standard library only, with a PEP 723 header
+- Skill scripts are Python 3.11+, standard library only unless a script needs a package (such as the
+  OpenSandbox SDK): declare it in the PEP 723 `dependencies` and add it to `test:skills` in
+  package.json. Every script has a PEP 723 header
   (`# /// script` ... `# ///`, checked by the validator). The agent runs them with
   `uv run <skill-folder>/scripts/<name>.py`. Helper modules the scripts import start with `_`.
   State what a skill needs (uv, Docker, ...) in its `compatibility` frontmatter field.
