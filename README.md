@@ -17,7 +17,7 @@ skills in `skills/`, and its MCP servers in `mcp.json`.
 | Skill | What it does |
 |---|---|
 | [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks, starts (through uv) and stops the local server; checks the MCP setup |
-| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a Docker volume |
 | [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
 The flow: server running → sandbox created → code run in it. Each skill sends the agent to the

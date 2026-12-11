@@ -1,10 +1,10 @@
 ---
 name: opensandbox-sandboxes
-description: "Create, find, extend and delete OpenSandbox sandboxes (isolated Docker containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill. Use when the user wants an isolated environment or container to run code in, or asks to list, keep alive or clean up sandboxes."
-compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill)."
+description: "Create, find, extend and delete OpenSandbox sandboxes (isolated Docker containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill, and create build sandboxes whose package caches (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Go, Cargo and more) persist in a Docker volume. Use when the user wants an isolated environment or container to run code or builds in, or asks to list, keep alive or clean up sandboxes."
+compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Build sandboxes with a cache volume also need uv and a server runtime with named volumes (checked with Docker)."
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.2.0
 ---
 
 # OpenSandbox sandboxes
@@ -33,6 +33,29 @@ case, follow the `opensandbox-server` skill first.
 If `sandbox_create` fails with a timeout, the server may still be creating it. Do not create
 another. Call `sandbox_list` with `filter: {"metadata": {"created-by": "agent", "purpose": "..."}}`
 and use the sandbox it returns.
+
+## Create a build sandbox with a persistent package cache
+
+For builds that download dependencies (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Poetry, Go, NuGet,
+Composer, sbt), and the user wants later builds to reuse them, `sandbox_create` cannot help: it
+cannot mount volumes. Run the script instead, then connect:
+
+```bash
+uv run <this-skill-folder>/scripts/create_build_sandbox.py --image <image> --purpose <short-kebab-case-task>
+```
+
+- `--image` must contain the project's build tools, e.g. `eclipse-temurin:21-jdk`, `node:22`.
+- `--volume` (default `build-cache`) names the Docker volume. Reuse the same name for every build
+  that should share the cache; use another name for a build that runs at the same time.
+- The script mounts the volume at `/cache`, points each tool's cache into it, waits until the
+  sandbox is Running, and prints `sandbox_id`. Then call `sandbox_connect` with that id.
+- Exit code 1 with "result unknown": do not run it again; call `sandbox_list` with the filter it
+  prints. Exit code 3: the sandbox exists but is not Running; check it with `sandbox_get_info`.
+- The volume outlives the sandbox. Kill the sandbox as usual; never delete the volume unless the
+  user asks.
+
+Read [references/build-cache.md](references/build-cache.md) for Cargo, overriding a variable,
+offline checks, and limits.
 
 ## Find sandboxes
 
@@ -63,3 +86,5 @@ The MCP server only remembers sandboxes it created or connected to. For an older
 
 - [references/create-options.md](references/create-options.md): read when the task needs
   environment variables, CPU/memory limits, network rules, a private registry, or exposed ports.
+- [references/build-cache.md](references/build-cache.md): read before creating a build sandbox
+  with a cache volume for Cargo, a non-default variable, or to check that the cache works.
