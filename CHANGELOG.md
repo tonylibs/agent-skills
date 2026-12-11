@@ -29,6 +29,12 @@ or `<skill>@v<version>`.
 
 ## opensandbox-sandboxes
 
+### 0.2.1 (unreleased)
+
+- Private registries: the skill no longer asks the user for a registry password or passes one in
+  `sandbox_create` (`auth_username`, `auth_password`). The user runs `docker login` and
+  `docker pull` on the server host instead.
+
 ### 0.2.0 (unreleased)
 
 - New `scripts/create_build_sandbox.py`: creates a build sandbox with the OpenSandbox Python SDK

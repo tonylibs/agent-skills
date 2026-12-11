@@ -4,7 +4,7 @@ description: "Create, find, extend and delete OpenSandbox sandboxes (isolated Do
 compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Build sandboxes with a cache volume also need uv and a server runtime with named volumes (checked with Docker)."
 license: MIT
 metadata:
-  version: 0.2.0
+  version: 0.2.1
 ---
 
 # OpenSandbox sandboxes
@@ -21,7 +21,9 @@ case, follow the `opensandbox-server` skill first.
 
 1. **Reuse first.** If you already created a sandbox in this session for the same purpose, use it.
 2. **Pull the image if it is new.** If Docker may not have the image yet, run `docker pull <image>`
-   first. Creating with an image that is not pulled can exceed the MCP request timeout.
+   first. Creating with an image that is not pulled can exceed the MCP request timeout. For an
+   image in a private registry, never ask for a password; see
+   [references/create-options.md](references/create-options.md#private-registries).
 3. **Call `sandbox_create`** with:
    - `image`: matches the task, e.g. `python:3.11`, `node:22`, `ubuntu:24.04`.
    - `timeout_seconds`: how long the sandbox lives (default 600, server limit usually 86400). Pick

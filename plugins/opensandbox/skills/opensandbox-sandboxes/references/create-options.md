@@ -12,9 +12,23 @@ From `opensandbox-mcp` 1.2. Only `image` is required.
 | `resource` | object | | limits, e.g. `{"cpu": "1", "memory": "500Mi"}` |
 | `network_policy` | object | | `{"default_action": "deny", "egress": [...]}` to limit outbound traffic |
 | `entrypoint` | list | `["tail", "-f", "/dev/null"]` | keep the default unless the image needs its own process |
-| `auth_username`, `auth_password` | string | | private registry login; ask the user, never guess or store |
+| `auth_username`, `auth_password` | string | | never set; see [Private registries](#private-registries) |
 | `extensions` | object | | server-specific options |
 | `skip_health_check` | bool | false | leave false |
+
+## Private registries
+
+Never ask the user for a registry password or token, and never pass one in a tool call: it would
+end up in the conversation and in tool logs. Instead, ask the user to run these themselves in
+their own terminal on the machine where the OpenSandbox server runs:
+
+```bash
+docker login <registry>
+docker pull <image>
+```
+
+Then call `sandbox_create` with the image name and no `auth_*` fields. The server uses the image
+that is already pulled.
 
 ## Secrets
 
