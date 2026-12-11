@@ -1,66 +1,85 @@
-"""Tests for scripts/create_build_sandbox.py against a local stand-in for the lifecycle API."""
+"""Tests for scripts/create_build_sandbox.py, with SandboxSync.create replaced by a stand-in."""
 from __future__ import annotations
 
 import json
-import socket
+from datetime import timedelta
 
 import pytest
+from opensandbox.exceptions import (
+    SandboxApiException,
+    SandboxConnectionException,
+    SandboxReadyTimeoutException,
+)
 
 import create_build_sandbox as cbs
 
-LOOPBACK_ATTEMPTS = 5
+
+class FakeSandbox:
+    def __init__(self, sandbox_id: str) -> None:
+        self.id = sandbox_id
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class FakeSandboxSync:
+    """Records each create call; returns a FakeSandbox or raises `error`."""
+
+    def __init__(self) -> None:
+        self.calls: list[dict] = []
+        self.error: Exception | None = None
+        self.sandbox = FakeSandbox("sbx-1")
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.error is not None:
+            raise self.error
+        return self.sandbox
 
 
 @pytest.fixture(autouse=True)
-def fast_polling(monkeypatch):
-    monkeypatch.setattr(cbs, "POLL_INTERVAL_SECONDS", 0.01)
+def clean_env(monkeypatch):
+    monkeypatch.delenv("OPEN_SANDBOX_API_KEY", raising=False)
+    monkeypatch.delenv("OPEN_SANDBOX_DOMAIN", raising=False)
 
 
-def domain_of(server) -> str:
-    host, port = server.server_address[:2]
-    return f"{host}:{port}"
+@pytest.fixture
+def fake_sdk(monkeypatch) -> FakeSandboxSync:
+    fake = FakeSandboxSync()
+    monkeypatch.setattr(cbs, "SandboxSync", fake)
+    return fake
 
 
-def payload_for(*argv: str) -> dict:
-    return cbs.build_payload(cbs.parse_args(["--image", "node:22", *argv]))
+def kwargs_for(*argv: str) -> dict:
+    return cbs.create_kwargs(cbs.parse_args(["--image", "node:22", *argv]))
 
 
-def run_main(server, argv: list[str], capsys) -> tuple[int, str]:
-    """Run main; repeat when the loopback connection was reset (seen on Windows runners).
-    The script itself never retries a POST, since that could create a second sandbox."""
-    for _ in range(LOOPBACK_ATTEMPTS):
-        server.requests.clear()
-        server.gets = 0
-        code = cbs.main(argv)
-        out = capsys.readouterr().out
-        if "ConnectionResetError" not in out:
-            break
-    return code, out
+def volumes_json(kwargs: dict) -> list[dict]:
+    return [v.model_dump(by_alias=True, exclude_none=True) for v in kwargs["volumes"]]
 
 
-def closed_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+# --- request --------------------------------------------------------------------------------
 
+def test_default_request_mounts_one_persistent_volume_at_cache_root():
+    kwargs = kwargs_for()
 
-# --- payload --------------------------------------------------------------------------------
-
-def test_default_payload_mounts_one_persistent_volume_at_cache_root():
-    payload = payload_for()
-
-    assert payload["volumes"] == [{
-        "name": "build-cache",
-        "mountPath": "/cache",
-        "pvc": {"claimName": "build-cache", "createIfNotExists": True, "deleteOnSandboxTermination": False},
-    }]
-    assert payload["metadata"] == {"created-by": "agent", "purpose": "build"}
-    assert payload["image"] == {"uri": "node:22"}
-    assert payload["resourceLimits"] == {"cpu": "2", "memory": "4Gi"}
+    [volume] = volumes_json(kwargs)
+    assert volume["mountPath"] == "/cache"
+    assert volume["name"] == "build-cache"
+    assert volume["pvc"] == {"claimName": "build-cache", "createIfNotExists": True,
+                             "deleteOnSandboxTermination": False}
+    assert "subPath" not in volume
+    assert kwargs["image"] == "node:22"
+    assert kwargs["entrypoint"] == ["tail", "-f", "/dev/null"]
+    assert kwargs["metadata"] == {"created-by": "agent", "purpose": "build"}
+    assert kwargs["resource"] == {"cpu": "2", "memory": "4Gi"}
+    assert kwargs["timeout"] == timedelta(seconds=1800)
+    assert kwargs["ready_timeout"] == timedelta(seconds=120)
 
 
 def test_every_cache_path_is_inside_the_volume():
-    env = payload_for()["env"]
+    env = kwargs_for()["env"]
 
     assert env["GRADLE_USER_HOME"] == "/cache/gradle"
     assert env["MAVEN_ARGS"] == "-Dmaven.repo.local=/cache/maven/repository"
@@ -73,7 +92,7 @@ def test_every_cache_path_is_inside_the_volume():
 
 
 def test_env_override_replaces_adds_and_removes_variables():
-    env = payload_for("--env", "GOCACHE=/tmp/go", "--env", "CI=1", "--env", "YARN_CACHE_FOLDER=")["env"]
+    env = kwargs_for("--env", "GOCACHE=/tmp/go", "--env", "CI=1", "--env", "YARN_CACHE_FOLDER=")["env"]
 
     assert env["GOCACHE"] == "/tmp/go"
     assert env["CI"] == "1"
@@ -81,22 +100,25 @@ def test_env_override_replaces_adds_and_removes_variables():
 
 
 def test_cache_mount_adds_subpath_of_same_volume():
-    payload = payload_for("--volume", "shared", "--cache-mount", "/usr/local/cargo/registry=cargo/registry")
+    kwargs = kwargs_for("--volume", "shared", "--cache-mount", "/usr/local/cargo/registry=cargo/registry")
 
-    assert payload["volumes"][1] == {
+    assert volumes_json(kwargs)[1] == {
         "name": "build-cache-1",
         "mountPath": "/usr/local/cargo/registry",
         "subPath": "cargo/registry",
+        "readOnly": False,
         "pvc": {"claimName": "shared", "createIfNotExists": True, "deleteOnSandboxTermination": False},
     }
 
 
 def test_options_set_purpose_resources_and_lifetime():
-    payload = payload_for("--purpose", "web-build", "--cpu", "4", "--memory", "8Gi", "--timeout", "600")
+    kwargs = kwargs_for("--purpose", "web-build", "--cpu", "4", "--memory", "8Gi",
+                        "--timeout", "600", "--ready-timeout", "30")
 
-    assert payload["metadata"]["purpose"] == "web-build"
-    assert payload["resourceLimits"] == {"cpu": "4", "memory": "8Gi"}
-    assert payload["timeout"] == 600
+    assert kwargs["metadata"]["purpose"] == "web-build"
+    assert kwargs["resource"] == {"cpu": "4", "memory": "8Gi"}
+    assert kwargs["timeout"] == timedelta(seconds=600)
+    assert kwargs["ready_timeout"] == timedelta(seconds=30)
 
 
 @pytest.mark.parametrize("argv", [
@@ -119,93 +141,73 @@ def test_rejects_bad_arguments(argv):
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize(("domain", "expected"), [
-    ("localhost:8080", "http://localhost:8080/v1"),
-    ("http://127.0.0.1:8081/", "http://127.0.0.1:8081/v1"),
-    ("https://sandbox.example.com/v1", "https://sandbox.example.com/v1"),
-])
-def test_api_base(domain, expected):
-    assert cbs.api_base(domain) == expected
+# --- connection -----------------------------------------------------------------------------
+
+def test_domain_option_sets_the_server():
+    config = cbs.connection_config(cbs.parse_args(["--image", "x", "--domain", "127.0.0.1:8081"]))
+
+    assert config.get_base_url() == "http://127.0.0.1:8081/v1"
+    assert config.request_timeout == timedelta(seconds=120)
+
+
+def test_server_and_key_come_from_environment(monkeypatch):
+    monkeypatch.setenv("OPEN_SANDBOX_DOMAIN", "sandbox.internal:9000")
+    monkeypatch.setenv("OPEN_SANDBOX_API_KEY", "test-key")
+
+    config = cbs.connection_config(cbs.parse_args(["--image", "x"]))
+
+    assert config.get_base_url() == "http://sandbox.internal:9000/v1"
+    assert config.get_api_key() == "test-key"
 
 
 # --- main -----------------------------------------------------------------------------------
 
-def test_dry_run_prints_payload_without_contacting_server(capsys):
-    code = cbs.main(["--image", "python:3.12", "--dry-run", "--domain", f"127.0.0.1:{closed_port()}"])
+def test_dry_run_prints_request_without_creating(fake_sdk, capsys):
+    code = cbs.main(["--image", "python:3.12", "--dry-run"])
 
-    assert code == cbs.EXIT_RUNNING
-    assert json.loads(capsys.readouterr().out)["image"]["uri"] == "python:3.12"
-
-
-def test_creates_sandbox_and_waits_until_running(lifecycle_server, capsys, monkeypatch):
-    monkeypatch.setenv("OPEN_SANDBOX_API_KEY", "test-key")
-
-    code, out = run_main(lifecycle_server, ["--image", "node:22", "--volume", "web-cache",
-                                            "--domain", domain_of(lifecycle_server)], capsys)
-
-    assert code == cbs.EXIT_RUNNING
-    assert "sandbox_id: sbx-1" in out
-    assert "state: Running" in out
-    assert "sandbox_connect" in out
-    [request] = lifecycle_server.requests
-    assert request["api_key"] == "test-key"
-    assert request["body"]["volumes"][0]["pvc"]["claimName"] == "web-cache"
-    assert lifecycle_server.gets >= 2
+    request = json.loads(capsys.readouterr().out)
+    assert code == cbs.EXIT_READY
+    assert fake_sdk.calls == []
+    assert request["image"] == "python:3.12"
+    assert request["timeout"] == 1800
+    assert request["volumes"][0]["pvc"]["claimName"] == "build-cache"
 
 
-def test_domain_comes_from_environment(lifecycle_server, monkeypatch, capsys):
-    monkeypatch.setenv("OPEN_SANDBOX_DOMAIN", domain_of(lifecycle_server))
-
-    code, _ = run_main(lifecycle_server, ["--image", "node:22"], capsys)
-
-    assert code == cbs.EXIT_RUNNING
-    assert len(lifecycle_server.requests) == 1
-
-
-def test_http_error_reports_not_created(lifecycle_server, capsys):
-    lifecycle_server.create_code = 422
-    lifecycle_server.create_body = {"detail": "bad volume"}
-
-    code, out = run_main(lifecycle_server, ["--image", "node:22", "--domain", domain_of(lifecycle_server)], capsys)
-
-    assert code == cbs.EXIT_NOT_CREATED
-    assert "not created" in out and "bad volume" in out
-    assert lifecycle_server.gets == 0
-
-
-def test_unreachable_server_reports_unknown_result_with_list_filter(capsys):
-    code = cbs.main(["--image", "node:22", "--purpose", "web-build", "--domain", f"127.0.0.1:{closed_port()}"])
+def test_creates_sandbox_and_prints_id(fake_sdk, capsys):
+    code = cbs.main(["--image", "node:22", "--volume", "web-cache", "--domain", "127.0.0.1:8081"])
 
     out = capsys.readouterr().out
-    assert code == cbs.EXIT_NOT_CREATED
-    assert "result unknown" in out
+    assert code == cbs.EXIT_READY
+    assert "sandbox_id: sbx-1" in out
+    assert "volume web-cache at /cache" in out
+    assert "sandbox_connect" in out
+    [call] = fake_sdk.calls
+    assert call["volumes"][0].pvc.claim_name == "web-cache"
+    assert call["connection_config"].get_base_url() == "http://127.0.0.1:8081/v1"
+    assert fake_sdk.sandbox.closed
+
+
+@pytest.mark.parametrize("error", [
+    SandboxApiException("bad volume", status_code=422),
+    SandboxReadyTimeoutException("not ready in 120s"),
+    SandboxConnectionException("connection refused"),
+])
+def test_failure_reports_error_and_list_filter(fake_sdk, capsys, error):
+    fake_sdk.error = error
+
+    code = cbs.main(["--image", "node:22", "--purpose", "web-build"])
+
+    out = capsys.readouterr().out
+    assert code == cbs.EXIT_FAILED
+    assert f"not ready: {type(error).__name__}" in out
+    assert str(error) in out
     assert '"purpose": "web-build"' in out
+    assert len(fake_sdk.calls) == 1  # the script never retries a create
 
 
-def test_response_without_id_reports_unknown_result(lifecycle_server, capsys):
-    lifecycle_server.create_body = {"status": {"state": "Pending"}}
+def test_api_error_shows_http_status(fake_sdk, capsys):
+    fake_sdk.error = SandboxApiException("bad volume", status_code=422)
 
-    code, out = run_main(lifecycle_server, ["--image", "node:22", "--domain", domain_of(lifecycle_server)], capsys)
+    cbs.main(["--image", "node:22"])
 
-    assert code == cbs.EXIT_NOT_CREATED
-    assert "result unknown" in out and "no id" in out
-
-
-def test_failed_sandbox_stops_waiting_at_once(lifecycle_server, capsys):
-    lifecycle_server.states = ["Pending", "Failed"]
-
-    # The default ready timeout is 120 s: returning at all shows it stopped on Failed.
-    code, out = run_main(lifecycle_server, ["--image", "node:22", "--domain", domain_of(lifecycle_server)], capsys)
-
-    assert code == cbs.EXIT_NOT_RUNNING
-    assert "state: Failed" in out and "sandbox_kill" in out
-
-
-def test_sandbox_still_pending_at_deadline_is_not_running(lifecycle_server, capsys):
-    lifecycle_server.states = ["Pending"]
-
-    code, out = run_main(lifecycle_server, ["--image", "node:22", "--ready-timeout", "1",
-                                            "--domain", domain_of(lifecycle_server)], capsys)
-
-    assert code == cbs.EXIT_NOT_RUNNING
-    assert "state: Pending" in out
+    assert "(HTTP 422)" in capsys.readouterr().out

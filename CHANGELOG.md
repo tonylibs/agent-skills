@@ -31,7 +31,8 @@ or `<skill>@v<version>`.
 
 ### 0.2.0 (unreleased)
 
-- New `scripts/create_build_sandbox.py`: creates a build sandbox through the lifecycle API with a
+- New `scripts/create_build_sandbox.py`: creates a build sandbox with the OpenSandbox Python SDK
+  (`opensandbox>=1.3,<2`, installed by uv from the PEP 723 header), with a
   persistent Docker volume at `/cache` and the cache variables of Gradle, Maven, npm, pnpm, Yarn,
   Corepack, pip, uv, Poetry, Go, NuGet, Composer and Coursier pointing into it, which
   `sandbox_create` cannot do. `--cache-mount` covers Cargo. New `references/build-cache.md`.

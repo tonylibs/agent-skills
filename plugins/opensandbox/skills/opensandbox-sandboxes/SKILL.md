@@ -47,10 +47,11 @@ uv run <this-skill-folder>/scripts/create_build_sandbox.py --image <image> --pur
 - `--image` must contain the project's build tools, e.g. `eclipse-temurin:21-jdk`, `node:22`.
 - `--volume` (default `build-cache`) names the Docker volume. Reuse the same name for every build
   that should share the cache; use another name for a build that runs at the same time.
-- The script mounts the volume at `/cache`, points each tool's cache into it, waits until the
-  sandbox is Running, and prints `sandbox_id`. Then call `sandbox_connect` with that id.
-- Exit code 1 with "result unknown": do not run it again; call `sandbox_list` with the filter it
-  prints. Exit code 3: the sandbox exists but is not Running; check it with `sandbox_get_info`.
+- The script creates the sandbox with the OpenSandbox Python SDK (uv installs it), mounts the
+  volume at `/cache`, points each tool's cache into it, waits until the sandbox is ready, and
+  prints `sandbox_id`. Then call `sandbox_connect` with that id.
+- Exit code 1: do not run it again at once; call `sandbox_list` with the filter it prints and
+  kill any sandbox it left behind.
 - The volume outlives the sandbox. Kill the sandbox as usual; never delete the volume unless the
   user asks.
 

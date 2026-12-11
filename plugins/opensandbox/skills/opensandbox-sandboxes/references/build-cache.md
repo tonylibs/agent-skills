@@ -1,6 +1,7 @@
 # Build sandboxes with a persistent package cache
 
-`scripts/create_build_sandbox.py` sends `POST /v1/sandboxes` with one named volume
+`scripts/create_build_sandbox.py` calls `SandboxSync.create` from the
+[OpenSandbox Python SDK](https://open-sandbox.ai/sdks/python) with one named volume
 (`pvc.claimName` = `--volume`, `createIfNotExists: true`, `deleteOnSandboxTermination: false`)
 mounted at `/cache`, and sets every variable below. A tool the project does not use ignores its
 variable, so one sandbox serves a project that mixes tools, such as a Gradle backend with an npm
@@ -40,11 +41,14 @@ uploaded or rebuilt in each sandbox.
 | `--cache-mount PATH=SUBDIR` | | also mount `SUBDIR` of the volume at `PATH`; repeatable |
 | `--cpu`, `--memory` | `2`, `4Gi` | resource limits |
 | `--timeout` | `1800` | sandbox lifetime in seconds; renew with `sandbox_renew` |
-| `--ready-timeout` | `120` | seconds for the request and for reaching Running |
+| `--ready-timeout` | `120` | seconds for each API request and for the sandbox to become ready |
 | `--domain` | `$OPEN_SANDBOX_DOMAIN`, then `localhost:8080` | server address |
-| `--dry-run` | | print the request body and exit |
+| `--dry-run` | | print the create arguments and exit |
 
-`$OPEN_SANDBOX_API_KEY` is sent as the `OPEN-SANDBOX-API-KEY` header when set.
+The SDK sends `$OPEN_SANDBOX_API_KEY` when set. If the sandbox does not become ready in time, the
+SDK deletes it and the script exits 1. The SDK never resends a create request that may have
+reached the server, so a lost response can leave a sandbox behind: the script then prints the
+`sandbox_list` filter to find it.
 
 ## Special cases
 

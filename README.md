@@ -73,7 +73,7 @@ plugins/<plugin>/                 one Agent Plugins package per folder
   LICENSE                         copy of the repo LICENSE; a plugin is installed on its own
   skills/<name>/                  one folder per skill; the folder name must equal `name` in SKILL.md
     SKILL.md                      frontmatter (name, description) + instructions
-    scripts/                      Python scripts the agent runs with `uv run` (stdlib only, PEP 723 header)
+    scripts/                      Python scripts the agent runs with `uv run` (PEP 723 header; stdlib unless it declares dependencies)
     references/                   longer docs the agent reads only when needed
 tests/<name>/                     pytest tests for a skill's scripts/ (kept outside plugins/ so installs skip them)
 evals/<name>/triggers.json        prompts that should and should not load the skill
