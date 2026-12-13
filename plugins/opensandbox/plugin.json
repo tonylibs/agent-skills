@@ -2,8 +2,8 @@
   "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
   "name": "opensandbox",
   "displayName": "OpenSandbox",
-  "version": "0.1.0",
-  "description": "Run code in local OpenSandbox sandboxes: start the server through uv, manage sandboxes and run commands through opensandbox-mcp.",
+  "version": "0.2.0",
+  "description": "Run code in OpenSandbox sandboxes on a server you run (local, container or remote): check it is reachable, manage sandboxes and run commands through opensandbox-mcp.",
   "author": {
     "name": "tonylibs",
     "url": "https://github.com/tonylibs"

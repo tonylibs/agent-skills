@@ -1,10 +1,10 @@
 ---
 name: opensandbox-sandboxes
-description: "Create, find, extend and delete OpenSandbox sandboxes (isolated Docker containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill, and create build sandboxes whose package caches (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Go, Cargo and more) persist in a Docker volume. Use when the user wants an isolated environment or container to run code or builds in, or asks to list, keep alive or clean up sandboxes."
-compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Build sandboxes with a cache volume also need uv and a server runtime with named volumes (checked with Docker)."
+description: "Create, find, extend and delete OpenSandbox sandboxes (isolated containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill, and create build sandboxes whose package caches (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Go, Cargo and more) persist in a named volume. Use when the user wants an isolated environment or container to run code or builds in, or asks to list, keep alive or clean up sandboxes."
+compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Build sandboxes with a cache volume also need uv and a server runtime with named volumes (Docker volumes or Kubernetes PVCs)."
 license: MIT
 metadata:
-  version: 0.2.1
+  version: 0.2.2
 ---
 
 # OpenSandbox sandboxes
@@ -14,15 +14,17 @@ the `opensandbox-exec` skill after this one.
 
 ## Before you start
 
-The OpenSandbox server must be healthy and the `sandbox_*` tools available. If either is not the
-case, follow the `opensandbox-server` skill first.
+The user runs the OpenSandbox server, on this machine or elsewhere. It must be reachable and the
+`sandbox_*` tools available. If either is not the case, follow the `opensandbox-server` skill
+first. Never start or reconfigure the server yourself.
 
 ## Create a sandbox
 
 1. **Reuse first.** If you already created a sandbox in this session for the same purpose, use it.
-2. **Pull the image if it is new.** If Docker may not have the image yet, run `docker pull <image>`
-   first. Creating with an image that is not pulled can exceed the MCP request timeout. For an
-   image in a private registry, never ask for a password; see
+2. **Expect a slow first create for a new image.** The server pulls an image the first time it is
+   used, which can exceed the MCP request timeout (see below). Only when the server runs on this
+   machine with Docker (address `localhost` or `127.0.0.1`) may you run `docker pull <image>`
+   first to avoid it. For an image in a private registry, never ask for a password; see
    [references/create-options.md](references/create-options.md#private-registries).
 3. **Call `sandbox_create`** with:
    - `image`: matches the task, e.g. `python:3.11`, `node:22`, `ubuntu:24.04`.
@@ -47,7 +49,7 @@ uv run <this-skill-folder>/scripts/create_build_sandbox.py --image <image> --pur
 ```
 
 - `--image` must contain the project's build tools, e.g. `eclipse-temurin:21-jdk`, `node:22`.
-- `--volume` (default `build-cache`) names the Docker volume. Reuse the same name for every build
+- `--volume` (default `build-cache`) names the volume. Reuse the same name for every build
   that should share the cache; use another name for a build that runs at the same time.
 - The script creates the sandbox with the OpenSandbox Python SDK (uv installs it), mounts the
   volume at `/cache`, points each tool's cache into it, waits until the sandbox is ready, and

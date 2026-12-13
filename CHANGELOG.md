@@ -6,6 +6,11 @@ or `<skill>@v<version>`.
 
 ## opensandbox (plugin)
 
+### 0.2.0 (unreleased)
+
+- The plugin no longer starts a local server. It works with an OpenSandbox server the user already
+  runs, locally, in a container or remotely. New description in `plugin.json` and the marketplace.
+
 ### 0.1.0 (unreleased)
 
 - First version, as an Agent Plugins 1.1.0 package: `plugin.json`, the three `opensandbox-*` skills
@@ -14,6 +19,22 @@ or `<skill>@v<version>`.
   `tonylibs`: install with `/plugin install opensandbox@tonylibs`.
 
 ## opensandbox-server
+
+### 0.2.0 (unreleased)
+
+- Breaking: removed `start_server.py`, `stop_server.py` and `references/config.md`. The server can
+  be a native binary, a container or a remote deployment the agent cannot start, so the skill
+  assumes the user runs it and only checks it. It never starts, stops or configures a server.
+- `check_server.py` checks reachability and access: GET /health, then lists one sandbox with
+  `$OPEN_SANDBOX_API_KEY` in the `OPEN-SANDBOX-API-KEY` header. Exit 2 when the key is refused. It
+  no longer reads `~/.sandbox.toml`, so it finds the server the way the SDK and opensandbox-mcp do.
+  It reports redirects instead of following them (the key never goes to another URL), warns when a
+  key would cross the network over plain http, and waits 10 s per request by default (was 3 s).
+- SKILL.md checks through the MCP tools first (`sandbox_list`), since their registration can use
+  another address or key than the shell. New troubleshooting for remote servers.
+- New `references/server-address.md`: how the user sets `OPEN_SANDBOX_DOMAIN` (`host:port` or a URL
+  with a path prefix), where (agent environment, `--domain`, per run), and why a remote server must
+  also expose each sandbox's endpoint to this machine. README section "Point the skills at your server".
 
 ### 0.1.1 (unreleased)
 
@@ -28,6 +49,11 @@ or `<skill>@v<version>`.
 - First version: `check_server.py`, `start_server.py`, `stop_server.py`, `check_mcp.py`.
 
 ## opensandbox-sandboxes
+
+### 0.2.2 (unreleased)
+
+- No longer assumes the server's Docker is on this machine: `docker pull` before creating only for
+  a local Docker server; private-registry and volume steps cover remote and Kubernetes runtimes.
 
 ### 0.2.1 (unreleased)
 
@@ -48,6 +74,13 @@ or `<skill>@v<version>`.
 - First version. MIT license.
 
 ## opensandbox-exec
+
+### 0.1.1 (unreleased)
+
+- Wording: the server must be reachable, not necessarily running locally.
+- New "When the sandbox cannot be reached": a connection error from `command_run` or a file tool
+  means the sandbox's endpoint is not reachable from this machine (remote servers). Stop, do not
+  retry or create more sandboxes, tell the user it needs a server-side fix, offer to kill the sandbox.
 
 ### 0.1.0 (unreleased)
 

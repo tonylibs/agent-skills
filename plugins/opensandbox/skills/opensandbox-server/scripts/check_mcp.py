@@ -65,7 +65,7 @@ def setup_instructions(domain: str, *, via_uvx: bool = True) -> str:
         json.dumps(json_config(command, args), indent=2),
         "",
         f"Other formats (OpenCode, VS Code / GitHub Copilot, Codex config.toml): see {SETUP_REFERENCE}.",
-        f"If the server config has an api_key, also set {osb.ENV_API_KEY} for the agent, or add --api-key.",
+        f"If the server requires an API key, also set {osb.ENV_API_KEY} for the agent, or add --api-key.",
         "Then restart the agent so it loads the sandbox_* and command_* tools.",
     ])
 
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"opensandbox-mcp cannot run:\n{result.output}")
         return EXIT_NOT_AVAILABLE
 
-    print(f"opensandbox-mcp runs ({' '.join(command)}). This does not check that the server is up.")
+    print(f"opensandbox-mcp runs ({' '.join(command)}). It does not check the server: check_server.py does.")
     print(setup_instructions(osb.resolve_domain(args.domain), via_uvx=len(command) > 1))
     return EXIT_OK
 

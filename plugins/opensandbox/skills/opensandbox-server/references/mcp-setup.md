@@ -7,9 +7,10 @@ The sandbox skills need the `opensandbox-mcp` server registered as a stdio MCP s
 uvx opensandbox-mcp --request-timeout-seconds 120
 ```
 
-Add `--domain <host>:<port>` when the OpenSandbox server is not on `localhost:8080`. If the
-server config has an `api_key`, the MCP server needs `OPEN_SANDBOX_API_KEY` (see each agent
-below) or `--api-key <key>`. Restart the agent after registering so it loads the tools.
+Add `--domain <host>:<port>` (or a full URL such as `https://sandbox.example.com`) when the
+OpenSandbox server is not on `localhost:8080`. If the server requires an API key, the MCP server
+needs `OPEN_SANDBOX_API_KEY` (see each agent below) or `--api-key <key>`. Restart the agent after
+registering so it loads the tools.
 
 `check_mcp.py` prints the command, the CLI one-liners and the JSON form with your domain filled in.
 

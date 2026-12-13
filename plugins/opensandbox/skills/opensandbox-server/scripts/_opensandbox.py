@@ -1,6 +1,6 @@
 """Shared helpers for the opensandbox-server scripts. Standard library only.
 
-Not run directly: check_server.py, start_server.py, stop_server.py and check_mcp.py import it.
+Not run directly: check_server.py and check_mcp.py import it.
 """
 from __future__ import annotations
 
@@ -8,7 +8,6 @@ import http.client
 import ipaddress
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -18,45 +17,34 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from pathlib import Path
 
-# Same variable and default the opensandbox SDK and opensandbox-mcp use.
+# Same variables, default and header the opensandbox SDK and opensandbox-mcp use.
 ENV_DOMAIN = "OPEN_SANDBOX_DOMAIN"
 ENV_API_KEY = "OPEN_SANDBOX_API_KEY"
 DEFAULT_DOMAIN = "localhost:8080"
-# Same variable opensandbox-server reads for its config file.
-ENV_CONFIG = "SANDBOX_CONFIG_PATH"
-DEFAULT_CONFIG_NAME = ".sandbox.toml"
-# Where these scripts keep the pid and log of a server they started.
-ENV_STATE_DIR = "OPENSANDBOX_SKILL_STATE_DIR"
-DEFAULT_STATE_DIR_NAME = ".opensandbox-skill"
-PID_FILE = "server.pid"
-LOG_FILE = "server.log"
-
-HEALTH_TIMEOUT_SECONDS = 3.0
-RESET_RETRIES = 3
-RESET_RETRY_DELAY_SECONDS = 0.1
-POLL_INTERVAL_SECONDS = 0.5
-KILL_POLL_SECONDS = 0.1
+API_KEY_HEADER = "OPEN-SANDBOX-API-KEY"
 API_VERSION_SUFFIX = "/v1"
+# The cheapest call that needs the API key: one page of one sandbox.
+API_PROBE_PATH = f"{API_VERSION_SUFFIX}/sandboxes?page=1&pageSize=1"
+AUTH_FAILED_STATUSES = (401, 403)
+
+REQUEST_TIMEOUT_SECONDS = 10.0  # long enough for a remote server
+RESET_RETRIES = 6
+RESET_RETRY_DELAY_SECONDS = 0.1  # doubles after each reset
+KILL_POLL_SECONDS = 0.1
+BODY_PREVIEW_CHARS = 200
 MIN_VALID_PID = 2  # 0 and 1 mean "own process group" and "every process" to kill APIs
 
 Which = Callable[[str], "str | None"]
 
 
 @dataclass(frozen=True)
-class Health:
-    healthy: bool
+class Check:
+    ok: bool
     detail: str
-
-
-@dataclass(frozen=True)
-class PidRecord:
-    pid: int
-    config: str
-    url: str
-    started: str | None = None  # process start time, to tell our process from a reused pid
+    unauthorized: bool = False  # the server answered but refused the API key
 
 
 @dataclass(frozen=True)
@@ -72,7 +60,7 @@ def use_line_buffering() -> None:
         reconfigure(line_buffering=True)
 
 
-# --- addresses and health -------------------------------------------------------------------
+# --- addresses ------------------------------------------------------------------------------
 
 def is_loopback_host(host: str) -> bool:
     host = host.strip().strip("[]")
@@ -84,23 +72,33 @@ def is_loopback_host(host: str) -> bool:
         return False
 
 
-def format_host(host: str) -> str:
-    """Bracket a bare IPv6 address so it can go into host:port and URLs."""
-    return f"[{host}]" if ":" in host and not host.startswith("[") else host
-
-
 def resolve_domain(explicit: str | None = None, env: Mapping[str, str] | None = None) -> str:
     env = os.environ if env is None else env
     return explicit or env.get(ENV_DOMAIN) or DEFAULT_DOMAIN
 
 
-def health_url(domain: str) -> str:
+def resolve_api_key(env: Mapping[str, str] | None = None) -> str | None:
+    env = os.environ if env is None else env
+    # A trailing newline (setx, .env files with CRLF) would make the header invalid.
+    return (env.get(ENV_API_KEY) or "").strip() or None
+
+
+def base_url(domain: str) -> str:
+    """The server's root URL, as the SDK builds it: http:// unless a scheme is given, no /v1."""
     base = domain.strip().rstrip("/")
     if base.endswith(API_VERSION_SUFFIX):
         base = base[: -len(API_VERSION_SUFFIX)]
-    if not base.startswith(("http://", "https://")):
+    if not base.lower().startswith(("http://", "https://")):
         base = f"http://{base}"
-    return f"{base}/health"
+    return base
+
+
+def health_url(domain: str) -> str:
+    return f"{base_url(domain)}/health"
+
+
+def api_probe_url(domain: str) -> str:
+    return f"{base_url(domain)}{API_PROBE_PATH}"
 
 
 def url_host(url: str) -> str:
@@ -110,126 +108,110 @@ def url_host(url: str) -> str:
         return ""
 
 
+def sends_key_in_clear(url: str) -> bool:
+    """True for plain http to another machine: an API key would cross the network unencrypted."""
+    return url.lower().startswith("http://") and not is_loopback_host(url_host(url))
+
+
+# --- requests -------------------------------------------------------------------------------
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Report a redirect instead of following it, so the API key never goes to another URL."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001 (urllib API)
+        return None
+
+
 def _opener_for(url: str) -> urllib.request.OpenerDirector:
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
     # A proxy from HTTP_PROXY must not answer for a server on this machine.
     if is_loopback_host(url_host(url)):
-        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    return urllib.request.build_opener()
+        handlers.append(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(*handlers)
+
+
+_RESET_ERRORS = (ConnectionResetError, ConnectionAbortedError, BrokenPipeError)
 
 
 def _is_connection_reset(err: BaseException) -> bool:
+    """A connection dropped by the peer, which a retry can fix (unlike a refused one)."""
     reason = getattr(err, "reason", err)
-    return isinstance(reason, ConnectionResetError) or isinstance(err, ConnectionResetError)
+    return isinstance(reason, _RESET_ERRORS) or isinstance(err, _RESET_ERRORS)
 
 
-def _fetch(url: str, timeout: float) -> str:
-    """GET url and return the body, retrying a reset connection (seen on Windows loopback and
-    while a server starts up). Refused connections and HTTP errors are raised at once."""
+def _fetch(url: str, timeout: float, headers: Mapping[str, str] | None = None) -> str:
+    """GET url and return the body, retrying a reset connection (seen on Windows loopback).
+    Refused connections, timeouts and HTTP errors (redirects included) are raised at once."""
     opener = _opener_for(url)
+    request = urllib.request.Request(url, headers=dict(headers or {}))
     for attempt in range(1, RESET_RETRIES + 1):
         try:
-            with opener.open(url, timeout=timeout) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return response.read().decode("utf-8", "replace")
         except (urllib.error.URLError, OSError) as err:
             if isinstance(err, urllib.error.HTTPError) or not _is_connection_reset(err) or attempt == RESET_RETRIES:
                 raise
-            time.sleep(RESET_RETRY_DELAY_SECONDS)
+            time.sleep(RESET_RETRY_DELAY_SECONDS * 2 ** (attempt - 1))
     raise AssertionError("unreachable")
 
 
-def check_health(url: str, timeout: float = HEALTH_TIMEOUT_SECONDS) -> Health:
+def _printable(text: str) -> str:
+    """Server-sent text with control characters replaced, so it cannot fake output lines."""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
+def _http_error_detail(err: urllib.error.HTTPError, url: str) -> str:
+    location = err.headers.get("Location") if err.headers else None
+    if location:
+        return f"HTTP {err.code} from {url}, redirecting to {_printable(location)}"
+    return f"HTTP {err.code} from {url}"
+
+
+def _get(url: str, timeout: float, headers: Mapping[str, str] | None = None) -> tuple[str | None, Check | None]:
+    """(body, None) on success, or (None, a failed Check) that says why."""
     try:
-        body = _fetch(url, timeout)
+        return _fetch(url, timeout, headers), None
     except urllib.error.HTTPError as err:
-        return Health(False, f"HTTP {err.code} from {url}")
+        return None, Check(False, _http_error_detail(err, url), unauthorized=err.code in AUTH_FAILED_STATUSES)
     except (urllib.error.URLError, OSError) as err:
         reason = getattr(err, "reason", err)
-        return Health(False, f"cannot reach {url} ({reason})")
-    except (http.client.HTTPException, ValueError) as err:
-        return Health(False, f"bad address or response for {url} ({type(err).__name__}: {err})")
+        return None, Check(False, f"cannot reach {url} ({reason})")
+    except http.client.HTTPException as err:
+        return None, Check(False, f"bad address or response for {url} ({type(err).__name__}: {_printable(str(err))})")
+    except ValueError:
+        # Never show the message: for a bad header it holds the API key.
+        return None, Check(False, f"the address or the API key cannot be used in a request to {url}")
+
+
+def check_health(url: str, timeout: float = REQUEST_TIMEOUT_SECONDS) -> Check:
+    """GET /health, which needs no API key; ok when it reports {"status": "healthy"}."""
+    body, failure = _get(url, timeout)
+    if failure is not None:
+        return failure
     try:
         status = json.loads(body).get("status")
     except (json.JSONDecodeError, AttributeError):
-        return Health(False, f"unexpected response from {url}: {body[:200]}")
-    return Health(status == "healthy", f"{url} reports status {status!r}")
+        return Check(False, f"unexpected response from {url}: {_printable(body[:BODY_PREVIEW_CHARS])}")
+    return Check(status == "healthy", f"{url} reports status {_printable(repr(status))}")
 
 
-# --- files ----------------------------------------------------------------------------------
-
-def resolve_config_path(explicit: str | None = None, env: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if env is None else env
-    value = explicit or env.get(ENV_CONFIG)
-    return Path(value).expanduser() if value else Path.home() / DEFAULT_CONFIG_NAME
-
-
-def state_dir(env: Mapping[str, str] | None = None) -> Path:
-    env = os.environ if env is None else env
-    value = env.get(ENV_STATE_DIR)
-    return Path(value).expanduser() if value else Path.home() / DEFAULT_STATE_DIR_NAME
-
-
-def write_pid_record(record: PidRecord) -> None:
-    directory = state_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / PID_FILE).write_text(json.dumps(asdict(record)), encoding="utf-8")
-
-
-def read_pid_record() -> PidRecord | None:
-    """The record of the server start_server.py started, or None if missing or unusable."""
+def check_api(url: str, api_key: str | None, timeout: float = REQUEST_TIMEOUT_SECONDS) -> Check:
+    """List one sandbox with the API key, as the SDK and opensandbox-mcp send it. The key itself
+    never appears in the result."""
+    headers = {API_KEY_HEADER: api_key} if api_key else None
+    body, failure = _get(url, timeout, headers)
+    if failure is not None:
+        return failure
     try:
-        data = json.loads((state_dir() / PID_FILE).read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, json.JSONDecodeError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    pid, started = data.get("pid"), data.get("started")
-    if type(pid) is not int or pid < MIN_VALID_PID or not isinstance(started, (str, type(None))):
-        return None
-    return PidRecord(pid=pid, config=str(data.get("config", "")), url=str(data.get("url", "")), started=started)
+        is_listing = isinstance(json.loads(body), dict)
+    except json.JSONDecodeError:
+        is_listing = False
+    if not is_listing:
+        return Check(False, f"unexpected response from {url}: {_printable(body[:BODY_PREVIEW_CHARS])}")
+    return Check(True, f"{url} accepted the request")
 
 
-def remove_pid_record() -> None:
-    try:
-        (state_dir() / PID_FILE).unlink(missing_ok=True)
-    except OSError:
-        pass
-
-
-def tail(path: Path, lines: int = 20) -> str:
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return ""
-    return "\n".join(text.splitlines()[-lines:])
-
-
-def server_command(which: Which = shutil.which) -> list[str] | None:
-    """Command that runs opensandbox-server: an installed one first, else through uvx."""
-    installed = which("opensandbox-server")
-    if installed:
-        return [installed]
-    uvx = which("uvx")
-    return [uvx, "opensandbox-server"] if uvx else None
-
-
-# --- processes ------------------------------------------------------------------------------
-
-def _new_group_options() -> dict:
-    if sys.platform == "win32":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
-    return {"start_new_session": True}
-
-
-def start_detached(command: list[str], log_path: Path, env: Mapping[str, str] | None = None) -> int:
-    """Start a process that keeps running after this script exits. Its output replaces log_path."""
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(log_path, "wb") as log:
-        process = subprocess.Popen(  # noqa: S603
-            command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            env=dict(env) if env is not None else None, **_new_group_options(),
-        )
-    return process.pid
-
+# --- processes (check_mcp.py runs opensandbox-mcp --help) ------------------------------------
 
 def run_captured(command: list[str], timeout: float) -> CommandResult:
     """Run a command with no stdin and output in a temp file (pipes can hang on Windows when a
@@ -253,8 +235,7 @@ def run_captured(command: list[str], timeout: float) -> CommandResult:
     return CommandResult(returncode, text if returncode is not None else f"timed out after {timeout:.0f}s\n{text}")
 
 
-def _windows_process_handle_info(pid: int) -> tuple[bool, str | None]:
-    """(alive, creation time) of a Windows process."""
+def _windows_process_alive(pid: int) -> bool:
     import ctypes
     from ctypes import wintypes
 
@@ -265,18 +246,12 @@ def _windows_process_handle_info(pid: int) -> tuple[bool, str | None]:
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
-    kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
     handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
     if not handle:
-        return False, None
+        return False
     try:
         exit_code = wintypes.DWORD()
-        alive = bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))) and exit_code.value == still_active
-        times = [wintypes.FILETIME() for _ in range(4)]
-        if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
-            return alive, None
-        created = times[0]
-        return alive, str((created.dwHighDateTime << 32) | created.dwLowDateTime)
+        return bool(kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code))) and exit_code.value == still_active
     finally:
         kernel32.CloseHandle(handle)
 
@@ -289,20 +264,14 @@ def _linux_stat_fields(pid: int) -> list[str] | None:
     return stat[stat.rfind(")") + 2:].split()  # fields from "state" on; the name may hold spaces
 
 
-def _ps_field(pid: int, field: str) -> str | None:
-    result = run_captured(["ps", "-o", f"{field}=", "-p", str(pid)], timeout=5)
-    value = result.output.strip()
+def _ps_state(pid: int) -> str | None:
+    try:
+        result = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], stdin=subprocess.DEVNULL,  # noqa: S603,S607
+                                capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    value = result.stdout.strip()
     return value if result.returncode == 0 and value else None
-
-
-def process_start_marker(pid: int) -> str | None:
-    """A value that changes when the pid is reused by another process, or None if unknown."""
-    if sys.platform == "win32":
-        return _windows_process_handle_info(pid)[1]
-    fields = _linux_stat_fields(pid)
-    if fields is not None:
-        return fields[19] if len(fields) > 19 else None  # field 22 (starttime) of /proc/<pid>/stat
-    return _ps_field(pid, "lstart")
 
 
 def _posix_process_alive(pid: int) -> bool:
@@ -320,7 +289,7 @@ def _posix_process_alive(pid: int) -> bool:
         return True
     # A zombie still answers kill(pid, 0) but is dead.
     fields = _linux_stat_fields(pid)
-    state = fields[0] if fields else (_ps_field(pid, "stat") if sys.platform == "darwin" else None)
+    state = fields[0] if fields else (_ps_state(pid) if sys.platform == "darwin" else None)
     return not (state or "").startswith("Z")
 
 
@@ -328,17 +297,7 @@ def is_process_alive(pid: int) -> bool:
     if pid < MIN_VALID_PID:
         return False
     # Never use os.kill(pid, 0) on Windows: signal 0 is CTRL_C_EVENT there.
-    return _windows_process_handle_info(pid)[0] if sys.platform == "win32" else _posix_process_alive(pid)
-
-
-def is_same_process(record: PidRecord) -> bool:
-    """True if record.pid is alive and is still the process the record was written for."""
-    if not is_process_alive(record.pid):
-        return False
-    if record.started is None:
-        return True
-    current = process_start_marker(record.pid)
-    return current is None or current == record.started
+    return _windows_process_alive(pid) if sys.platform == "win32" else _posix_process_alive(pid)
 
 
 def _wait_until_dead(pid: int, timeout: float) -> bool:
