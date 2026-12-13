@@ -50,6 +50,26 @@ npx skills add tonylibs/agent-skills --skill 'opensandbox-*' -a universal
 **By hand:** copy the `plugins/opensandbox/skills/opensandbox-*` folders into `.agents/skills/`
 (or `.claude/skills/` for Claude Code).
 
+### Point the skills at your server
+
+Set `OPEN_SANDBOX_DOMAIN` in the environment your agent starts from, then restart the agent. Both
+the `opensandbox-mcp` tools and the skills' scripts read it. Without it they use `localhost:8080`.
+
+| Server | `OPEN_SANDBOX_DOMAIN` |
+|---|---|
+| this machine, another port | `localhost:8090` |
+| remote, behind a path | `https://myorg.io/opensandbox` |
+
+- Write `https://` for a remote server: without a scheme the SDK uses plain `http`.
+- If the server has an API key, set `OPEN_SANDBOX_API_KEY` the same way. Do not paste it into the chat.
+- macOS/Linux: `export OPEN_SANDBOX_DOMAIN=...` in your shell profile. Windows: `setx OPEN_SANDBOX_DOMAIN ...`,
+  then open a new terminal.
+- A remote server must also make each sandbox's own endpoint reachable from your machine (usually
+  through its ingress gateway): `opensandbox-mcp` sends commands there, not through the server's API.
+
+Details, including `--domain` for MCP registrations:
+[server-address.md](plugins/opensandbox/skills/opensandbox-server/references/server-address.md).
+
 ### Register the MCP server
 
 The Claude Code plugin and Agent Plugins clients do this for you. The skills CLI and by-hand

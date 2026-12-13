@@ -31,6 +31,14 @@ Do not run them with `python` directly: on Windows `python` often opens the Micr
 `$OPEN_SANDBOX_DOMAIN`, then `localhost:8080`. It reads the key only from `$OPEN_SANDBOX_API_KEY`
 and never prints it.
 
+## Server address
+
+The user points the tools at their server with `OPEN_SANDBOX_DOMAIN`: `host:port` such as
+`localhost:8090`, or a URL such as `https://myorg.io/opensandbox`. It must be in the environment
+the agent starts from, so `opensandbox-mcp` sees it: you cannot set it for them. When the user asks
+how to use another or a remote server, or a check fails on the address, read
+[references/server-address.md](references/server-address.md).
+
 ## Check the server
 
 1. **If you have the `sandbox_*` tools**, call `sandbox_list` with `filter: {"page_size": 1}`. If
@@ -60,6 +68,8 @@ after registering, so stop there and tell the user.
 
 ## References
 
+- [references/server-address.md](references/server-address.md): read when the user asks how to
+  point the tools at their server, or when commands fail on a remote server whose API works.
 - [references/troubleshooting.md](references/troubleshooting.md): read when `check_server.py`
   exits 1 or 2, when it passes but the MCP tools fail, or when sandbox creation times out.
 - [references/mcp-setup.md](references/mcp-setup.md): read when registering `opensandbox-mcp`

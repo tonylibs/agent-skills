@@ -32,6 +32,9 @@ or `<skill>@v<version>`.
   key would cross the network over plain http, and waits 10 s per request by default (was 3 s).
 - SKILL.md checks through the MCP tools first (`sandbox_list`), since their registration can use
   another address or key than the shell. New troubleshooting for remote servers.
+- New `references/server-address.md`: how the user sets `OPEN_SANDBOX_DOMAIN` (`host:port` or a URL
+  with a path prefix), where (agent environment, `--domain`, per run), and why a remote server must
+  also expose each sandbox's endpoint to this machine. README section "Point the skills at your server".
 
 ### 0.1.1 (unreleased)
 

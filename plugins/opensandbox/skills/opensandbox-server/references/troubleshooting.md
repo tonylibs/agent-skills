@@ -35,10 +35,9 @@ that passed, then ask them to restart the agent.
 
 ## sandbox_create works but command_* or file_* tools cannot connect
 
-Commands and files go straight to the sandbox's own endpoint, not through the server's API. With a
-remote server that endpoint may not be reachable from this machine. The server's admin routes it
-through the server's ingress gateway; `opensandbox-mcp --use-server-proxy` also works but is
-deprecated upstream. Tell the user; do not change the registration yourself.
+`opensandbox-mcp` sends commands and files to the sandbox's own endpoint, not through the server's
+API, and with a remote server that endpoint may not be reachable from this machine. See
+[server-address.md](server-address.md#the-second-address-each-sandboxs-own-endpoint).
 
 ## sandbox_* tools return "connection refused"
 
