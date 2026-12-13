@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "opensandbox",
-      "description": "Run code in local OpenSandbox sandboxes: start the server through uv, manage sandboxes and run commands through opensandbox-mcp.",
+      "description": "Run code in OpenSandbox sandboxes on a server you run (local, container or remote): check it is reachable, manage sandboxes and run commands through opensandbox-mcp.",
       "source": "./plugins/opensandbox",
       "skills": [
         "./skills/opensandbox-server",

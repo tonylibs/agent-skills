@@ -1,11 +1,11 @@
 {
   "skill": "opensandbox-server",
   "should_trigger": [
-    "Start the OpenSandbox server",
     "Is opensandbox running on my machine?",
     "sandbox_create fails with connection refused to localhost:8080, can you fix it?",
-    "Set up OpenSandbox so you can run code in sandboxes",
-    "Stop the local sandbox server, I'm done for today"
+    "Set up the OpenSandbox tools so you can run code in sandboxes",
+    "Our OpenSandbox server is at https://sandbox.internal.example.com, point the sandbox tools at it",
+    "sandbox_list returns 401 Unauthorized"
   ],
   "should_not_trigger": [
     "Start the dev server for this Next.js app",

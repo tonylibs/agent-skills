@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["opensandbox>=1.3,<2"]
 # ///
-"""Create a build sandbox whose package caches persist in a Docker volume across sandboxes.
+"""Create a build sandbox whose package caches persist in a named volume across sandboxes.
 
 Usage: uv run scripts/create_build_sandbox.py --image IMAGE [--volume NAME] [--purpose NAME]
        [--env NAME=VALUE ...] [--cache-mount PATH=SUBDIR ...] [--timeout SECONDS] [--dry-run]
@@ -104,7 +104,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--image", required=True, help="image with the project's build tools, e.g. node:22")
     parser.add_argument("--volume", default="build-cache",
                         type=matching(DNS_NAME, "lowercase letters, digits and inner hyphens"),
-                        help="Docker volume to create or reuse (default: %(default)s)")
+                        help="volume to create or reuse (default: %(default)s)")
     parser.add_argument("--purpose", default="build", type=matching(KEBAB_CASE, "kebab-case"),
                         help="metadata purpose, for sandbox_list (default: %(default)s)")
     parser.add_argument("--env", type=env_override, action="append", default=[], metavar="NAME=VALUE",

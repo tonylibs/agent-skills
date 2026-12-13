@@ -35,14 +35,14 @@ uploaded or rebuilt in each sandbox.
 | Option | Default | Use |
 |---|---|---|
 | `--image` | required | image with the build tools |
-| `--volume` | `build-cache` | Docker volume; lowercase letters, digits, inner hyphens |
+| `--volume` | `build-cache` | volume name; lowercase letters, digits, inner hyphens |
 | `--purpose` | `build` | metadata `purpose`, for `sandbox_list` |
 | `--env NAME=VALUE` | | add or replace a variable; `NAME=` removes a cache variable; repeatable |
 | `--cache-mount PATH=SUBDIR` | | also mount `SUBDIR` of the volume at `PATH`; repeatable |
 | `--cpu`, `--memory` | `2`, `4Gi` | resource limits |
 | `--timeout` | `1800` | sandbox lifetime in seconds; renew with `sandbox_renew` |
 | `--ready-timeout` | `120` | seconds for each API request and for the sandbox to become ready |
-| `--domain` | `$OPEN_SANDBOX_DOMAIN`, then `localhost:8080` | server address |
+| `--domain` | `$OPEN_SANDBOX_DOMAIN`, then `localhost:8080` | server address: `host:port` or a URL |
 | `--dry-run` | | print the create arguments and exit |
 
 The SDK sends `$OPEN_SANDBOX_API_KEY` when set. If the sandbox does not become ready in time, the
@@ -85,9 +85,10 @@ download output of the first and second build instead.
 
 - One build at a time per volume: the Gradle and Maven caches are not safe for two builds writing
   at once. Give parallel builds different `--volume` names.
-- Docker creates the volume owned by root. An image that builds as another user cannot write to
-  it until the folders are made writable for that user.
+- The runtime creates the volume owned by root (Docker does). An image that builds as another
+  user cannot write to it until the folders are made writable for that user.
 - pnpm and uv copy packages from the volume instead of hardlinking them (another filesystem);
   installs work but are slower.
-- The volume stays after every sandbox is gone. Remove it only when the user asks
-  (`docker volume rm <name>` on the server's Docker host).
+- The volume stays after every sandbox is gone. Removing it is up to the user, on the server's
+  runtime (for Docker, `docker volume rm <name>` on the server's host); never remove it yourself
+  unless the user asks and it is this machine's Docker.

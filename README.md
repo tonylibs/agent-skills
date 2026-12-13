@@ -11,16 +11,18 @@ skills in `skills/`, and its MCP servers in `mcp.json`.
 
 ### OpenSandbox
 
-[`plugins/opensandbox`](plugins/opensandbox): run code in isolated sandboxes on a local
-[OpenSandbox](https://open-sandbox.ai) server. Needs [uv](https://docs.astral.sh/uv/) and Docker.
+[`plugins/opensandbox`](plugins/opensandbox): run code in isolated sandboxes on an
+[OpenSandbox](https://open-sandbox.ai) server you already run: a native binary, a container, or a
+remote deployment. The skills never start or configure the server. Needs [uv](https://docs.astral.sh/uv/);
+set `OPEN_SANDBOX_DOMAIN` (default `localhost:8080`) and, if the server has one, `OPEN_SANDBOX_API_KEY`.
 
 | Skill | What it does |
 |---|---|
-| [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks, starts (through uv) and stops the local server; checks the MCP setup |
-| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a Docker volume |
+| [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks the server is reachable and accepts the API key; checks the MCP setup |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a named volume |
 | [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
-The flow: server running → sandbox created → code run in it. Each skill sends the agent to the
+The flow: server reachable → sandbox created → code run in it. Each skill sends the agent to the
 previous one when its step is missing.
 
 ## Install

@@ -19,16 +19,15 @@ From `opensandbox-mcp` 1.2. Only `image` is required.
 ## Private registries
 
 Never ask the user for a registry password or token, and never pass one in a tool call: it would
-end up in the conversation and in tool logs. Instead, ask the user to run these themselves in
-their own terminal on the machine where the OpenSandbox server runs:
+end up in the conversation and in tool logs. Instead, ask the user to make the image available to
+the server's runtime themselves, outside the conversation:
 
-```bash
-docker login <registry>
-docker pull <image>
-```
+- **Docker runtime**: on the machine where the OpenSandbox server runs, `docker login <registry>`
+  then `docker pull <image>`.
+- **Kubernetes or a remote deployment**: the server's admin configures registry credentials (for
+  example an image pull secret) in that deployment.
 
-Then call `sandbox_create` with the image name and no `auth_*` fields. The server uses the image
-that is already pulled.
+Then call `sandbox_create` with the image name and no `auth_*` fields.
 
 ## Secrets
 
@@ -37,8 +36,9 @@ anyone who can list sandboxes.
 
 ## Ports
 
-To reach a server running inside the sandbox, call `sandbox_get_endpoint` with the port. With the
-default config, endpoints are published on 127.0.0.1 only.
+To reach a server running inside the sandbox, call `sandbox_get_endpoint` with the port. The
+address comes from the OpenSandbox server's config. With a remote server it may be reachable only
+from that server's network; tell the user if it does not answer.
 
 ## Other tools
 

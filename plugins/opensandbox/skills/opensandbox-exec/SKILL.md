@@ -4,7 +4,7 @@ description: "Run code and shell commands inside an OpenSandbox sandbox with the
 compatibility: "Needs the opensandbox-mcp MCP server, a running OpenSandbox server and a sandbox (see the opensandbox-server and opensandbox-sandboxes skills)."
 license: MIT
 metadata:
-  version: 0.1.0
+  version: 0.1.1
 ---
 
 # Run code in an OpenSandbox sandbox
@@ -12,7 +12,7 @@ metadata:
 ## Before you start
 
 You need a `sandbox_id`. If you do not have one, follow the `opensandbox-sandboxes` skill to create
-it (it sends you to `opensandbox-server` first if the server is not running).
+it (it sends you to `opensandbox-server` first if the server cannot be reached).
 
 ## Run code
 
