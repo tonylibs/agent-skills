@@ -78,6 +78,9 @@ or `<skill>@v<version>`.
 ### 0.1.1 (unreleased)
 
 - Wording: the server must be reachable, not necessarily running locally.
+- New "When the sandbox cannot be reached": a connection error from `command_run` or a file tool
+  means the sandbox's endpoint is not reachable from this machine (remote servers). Stop, do not
+  retry or create more sandboxes, tell the user it needs a server-side fix, offer to kill the sandbox.
 
 ### 0.1.0 (unreleased)
 

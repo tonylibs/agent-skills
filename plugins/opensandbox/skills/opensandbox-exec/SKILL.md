@@ -26,6 +26,20 @@ it (it sends you to `opensandbox-server` first if the server cannot be reached).
    - `logs.stdout` and `logs.stderr`: lists of `{"text": ...}` entries, one per line.
    - `complete.execution_time_in_millis`: run time.
 
+## When the sandbox cannot be reached
+
+A connection error from `command_run` or a `file_*` tool (connection refused, timed out, host
+unreachable) is not a failing command: there is no `exit_code`. If `sandbox_create` worked, the
+server's API is fine but this machine cannot reach the sandbox's own address, which
+`opensandbox-mcp` connects to directly. This happens with remote servers and only the server's
+admin can fix it.
+
+- Do not retry, and do not create another sandbox: it fails the same way and leaves more
+  sandboxes running on the user's server.
+- Tell the user that the sandbox's endpoint is not reachable from this machine and needs a
+  server-side change (`references/server-address.md` in the `opensandbox-server` skill explains it).
+- Ask whether to kill the sandbox you created.
+
 ## Long-running commands
 
 Use `background: true` for installs, test suites, builds, servers, or anything that may take more
