@@ -29,6 +29,10 @@ the server's runtime themselves, outside the conversation:
 
 Then call `sandbox_create` with the image name and no `auth_*` fields.
 
+This covers pulling the image. Credentials the build itself needs, for a private Maven, npm,
+PyPI or Go registry, come from the sandbox config file instead; see
+[config-file.md](config-file.md).
+
 ## Secrets
 
 Do not put secrets in `env` or `metadata` unless the user asks you to. Metadata is visible to

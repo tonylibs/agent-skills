@@ -6,7 +6,8 @@
 """Create a build sandbox whose package caches persist in a named volume across sandboxes.
 
 Usage: uv run scripts/create_build_sandbox.py --image IMAGE [--volume NAME] [--purpose NAME]
-       [--env NAME=VALUE ...] [--cache-mount PATH=SUBDIR ...] [--timeout SECONDS] [--dry-run]
+       [--env NAME=VALUE ...] [--cache-mount PATH=SUBDIR ...] [--config FILE] [--timeout SECONDS]
+       [--dry-run]
 
 sandbox_create cannot mount volumes, so this script creates the sandbox with the OpenSandbox
 Python SDK, which waits until the sandbox is ready, and prints its id for sandbox_connect. The
@@ -14,30 +15,46 @@ volume is mounted at /cache and every supported build tool's cache variable poin
 tools the project does not use ignore theirs. The SDK reads the server from $OPEN_SANDBOX_DOMAIN
 (default localhost:8080) and the key from $OPEN_SANDBOX_API_KEY; --domain overrides the server.
 
-Exit codes: 0 ready, 1 not created or result unknown, 2 bad arguments.
+A sandbox config file, when found (see _sandbox_config.py), adds read-only mounts such as a
+volume holding private registry settings, symlinks its files to where each tool reads them, and
+sets variables. The script never reads the mounted files.
+
+Exit codes: 0 ready, 1 not created or result unknown, 2 bad arguments or config file.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import timedelta
+from pathlib import Path
 
 from opensandbox import SandboxSync
 from opensandbox.config import ConnectionConfigSync
 from opensandbox.exceptions import SandboxException
 from opensandbox.models.sandboxes import Volume
 
+from _sandbox_config import (
+    CACHE_ROOT,
+    ENV_NAME,
+    VOLUME_NAME,
+    ConfigError,
+    SandboxConfig,
+    api_volumes,
+    check_against_cache,
+    find_config,
+    link_script,
+    load_config,
+)
+
 EXIT_READY = 0
 EXIT_FAILED = 1
+EXIT_BAD_CONFIG = 2  # same code as argparse's bad arguments
 
-CACHE_ROOT = "/cache"
 CACHE_VOLUME_NAME = "build-cache"
 ENTRYPOINT = ["tail", "-f", "/dev/null"]
-ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-# Docker volume and OpenSandbox volume names: lowercase letters, digits and inner hyphens.
-DNS_NAME = re.compile(r"[a-z0-9]([-a-z0-9]{0,251}[a-z0-9])?")
 KEBAB_CASE = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 
 # Each value is formatted with root=CACHE_ROOT. Checked against each tool's documentation; npm,
@@ -103,7 +120,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         description="Create an OpenSandbox build sandbox with a persistent package-cache volume.")
     parser.add_argument("--image", required=True, help="image with the project's build tools, e.g. node:22")
     parser.add_argument("--volume", default="build-cache",
-                        type=matching(DNS_NAME, "lowercase letters, digits and inner hyphens"),
+                        type=matching(VOLUME_NAME, "lowercase letters, digits and inner hyphens"),
                         help="volume to create or reuse (default: %(default)s)")
     parser.add_argument("--purpose", default="build", type=matching(KEBAB_CASE, "kebab-case"),
                         help="metadata purpose, for sandbox_list (default: %(default)s)")
@@ -111,6 +128,10 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         help="add or override a variable; NAME= with no value removes a cache variable")
     parser.add_argument("--cache-mount", type=cache_mount, action="append", default=[], metavar="PATH=SUBDIR",
                         help="also mount SUBDIR of the volume at PATH, for tools without a cache variable")
+    parser.add_argument("--config", metavar="FILE",
+                        help="sandbox config file (default: $OPENSANDBOX_CONFIG, then "
+                             ".opensandbox/sandbox.json up to the git root, then "
+                             "~/.config/opensandbox/sandbox.json)")
     parser.add_argument("--cpu", default="2", help="CPU limit (default: %(default)s)")
     parser.add_argument("--memory", default="4Gi", help="memory limit (default: %(default)s)")
     parser.add_argument("--timeout", type=positive_int, default=1800, help="sandbox lifetime in seconds")
@@ -150,8 +171,9 @@ def build_volumes(args: argparse.Namespace) -> list[dict]:
     return volumes
 
 
-def create_kwargs(args: argparse.Namespace) -> dict:
+def create_kwargs(args: argparse.Namespace, config: SandboxConfig) -> dict:
     """Keyword arguments for SandboxSync.create, apart from the connection."""
+    volumes = build_volumes(args) + api_volumes(config)
     return {
         "image": args.image,
         "entrypoint": ENTRYPOINT,
@@ -159,14 +181,17 @@ def create_kwargs(args: argparse.Namespace) -> dict:
         "ready_timeout": timedelta(seconds=args.ready_timeout),
         "resource": {"cpu": args.cpu, "memory": args.memory},
         "metadata": {"created-by": "agent", "purpose": args.purpose},
-        "env": cache_env(args.env),
-        "volumes": [Volume.model_validate(volume) for volume in build_volumes(args)],
+        # Later entries win: cache defaults, then the config file, then --env.
+        "env": cache_env([*config.env, *args.env]),
+        "volumes": [Volume.model_validate(volume) for volume in volumes],
     }
 
 
-def describe(kwargs: dict) -> dict:
+def describe(kwargs: dict, config: SandboxConfig) -> dict:
     """The create request as JSON-ready data, for --dry-run."""
     return {
+        "config": None if config.path is None else str(config.path),
+        "links": [{"source": link.source, "target": link.target} for link in config.links],
         **kwargs,
         "timeout": int(kwargs["timeout"].total_seconds()),
         "ready_timeout": int(kwargs["ready_timeout"].total_seconds()),
@@ -178,6 +203,45 @@ def connection_config(args: argparse.Namespace) -> ConnectionConfigSync:
     # domain=None lets the SDK fall back to $OPEN_SANDBOX_DOMAIN, then localhost:8080. The SDK's
     # default retry policy never resends a POST that may have reached the server.
     return ConnectionConfigSync(domain=args.domain, request_timeout=timedelta(seconds=args.ready_timeout))
+
+
+# --- config file ----------------------------------------------------------------------------
+
+def read_config(args: argparse.Namespace) -> SandboxConfig:
+    path = find_config(args.config, cwd=Path.cwd(), environ=os.environ, home=Path.home())
+    config = load_config(path)
+    cache_paths = [CACHE_ROOT, *(path for path, _ in args.cache_mount)]
+    check_against_cache(config, cache_volume=args.volume, cache_paths=cache_paths)
+    return config
+
+
+def _execution_error(execution) -> str | None:
+    """The error of a finished command, or None when it succeeded."""
+    stderr = "".join(message.text for message in execution.logs.stderr).strip()
+    if execution.error is not None:
+        return stderr or f"{execution.error.name}: {execution.error.value}"
+    if execution.exit_code not in (0, None):
+        return stderr or f"exit code {execution.exit_code}"
+    return None
+
+
+def link_files(sandbox, config: SandboxConfig) -> str | None:
+    """Symlink the config's files in the sandbox; the error, or None when all are linked."""
+    if not config.links:
+        return None
+    try:
+        return _execution_error(sandbox.commands.run(link_script(config.links)))
+    except SandboxException as err:
+        return f"{type(err).__name__}: {err}"
+
+
+def discard(sandbox, purpose: str) -> None:
+    try:
+        sandbox.kill()
+        print("The sandbox was deleted.")
+    except SandboxException as err:
+        print(f"Could not delete the sandbox ({err}). Call sandbox_list with filter "
+              f'{{"metadata": {{"created-by": "agent", "purpose": "{purpose}"}}}} and kill it.')
 
 
 # --- main -----------------------------------------------------------------------------------
@@ -193,17 +257,37 @@ def report_failure(err: SandboxException, purpose: str) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    kwargs = create_kwargs(args)
+    try:
+        config = read_config(args)
+    except ConfigError as err:
+        print(f"config error: {err}")
+        return EXIT_BAD_CONFIG
+    kwargs = create_kwargs(args, config)
     if args.dry_run:
-        print(json.dumps(describe(kwargs), indent=2))
+        print(json.dumps(describe(kwargs, config), indent=2))
         return EXIT_READY
     try:
         sandbox = SandboxSync.create(connection_config=connection_config(args), **kwargs)
     except SandboxException as err:
         return report_failure(err, args.purpose)
     try:
+        try:
+            error = link_files(sandbox, config)
+        except BaseException:  # Ctrl+C or an unexpected error: do not leave the sandbox running
+            discard(sandbox, args.purpose)
+            raise
+        if error is not None:
+            print(f"not ready: linking the config file's files failed: {error}")
+            discard(sandbox, args.purpose)
+            return EXIT_FAILED
         print(f"sandbox_id: {sandbox.id}")
         print(f"cache: volume {args.volume} at {CACHE_ROOT}")
+        print(f"config: {config.path or 'none'}")
+        for mount in config.mounts:
+            print(f"mounted: {mount.volume or mount.host} at {mount.path}"
+                  f"{' (read-only)' if mount.read_only else ''}")
+        for link in config.links:
+            print(f"linked {link.target} -> {link.source}")
         print("next: call sandbox_connect with this sandbox_id, then run commands in it.")
     finally:
         sandbox.close()  # local resources only; the sandbox keeps running

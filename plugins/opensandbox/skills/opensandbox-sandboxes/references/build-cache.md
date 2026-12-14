@@ -39,6 +39,7 @@ uploaded or rebuilt in each sandbox.
 | `--purpose` | `build` | metadata `purpose`, for `sandbox_list` |
 | `--env NAME=VALUE` | | add or replace a variable; `NAME=` removes a cache variable; repeatable |
 | `--cache-mount PATH=SUBDIR` | | also mount `SUBDIR` of the volume at `PATH`; repeatable |
+| `--config FILE` | see [config-file.md](config-file.md) | sandbox config file: extra mounts, links, variables |
 | `--cpu`, `--memory` | `2`, `4Gi` | resource limits |
 | `--timeout` | `1800` | sandbox lifetime in seconds; renew with `sandbox_renew` |
 | `--ready-timeout` | `120` | seconds for each API request and for the sandbox to become ready |
@@ -48,7 +49,7 @@ uploaded or rebuilt in each sandbox.
 The SDK sends `$OPEN_SANDBOX_API_KEY` when set. If the sandbox does not become ready in time, the
 SDK deletes it and the script exits 1. The SDK never resends a create request that may have
 reached the server, so a lost response can leave a sandbox behind: the script then prints the
-`sandbox_list` filter to find it.
+`sandbox_list` filter to find it. An invalid config file exits 2 before anything is created.
 
 ## Special cases
 

@@ -50,6 +50,16 @@ or `<skill>@v<version>`.
 
 ## opensandbox-sandboxes
 
+### 0.3.0 (unreleased)
+
+- `create_build_sandbox.py` reads a sandbox config file (`--config`, `$OPENSANDBOX_CONFIG`,
+  `.opensandbox/sandbox.json` up to the git root, or `~/.config/opensandbox/sandbox.json`) that the
+  user writes once: read-only mounts of existing volumes or server host folders, symlinks from
+  them to where each tool reads its settings (`settings.xml`, `gradle.properties`, `.npmrc`,
+  `pip.conf`, `.netrc`, ...), and extra variables. Private registry builds work without the agent
+  seeing the files. Config volumes are never created; a missing link source deletes the sandbox.
+  New `references/config-file.md`.
+
 ### 0.2.2 (unreleased)
 
 - No longer assumes the server's Docker is on this machine: `docker pull` before creating only for

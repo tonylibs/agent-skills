@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from opensandbox.exceptions import (
@@ -14,13 +15,38 @@ from opensandbox.exceptions import (
 import create_build_sandbox as cbs
 
 
+class FakeExecution:
+    def __init__(self, exit_code: int | None = 0, stderr: str = "", error: str | None = None) -> None:
+        self.exit_code = exit_code
+        self.error = None if error is None else type("Err", (), {"name": "Error", "value": error})()
+        message = type("Msg", (), {"text": stderr})()
+        self.logs = type("Logs", (), {"stdout": [], "stderr": [message] if stderr else []})()
+
+
+class FakeCommands:
+    def __init__(self) -> None:
+        self.scripts: list[str] = []
+        self.result: FakeExecution | BaseException = FakeExecution()
+
+    def run(self, command: str, **_kwargs):
+        self.scripts.append(command)
+        if isinstance(self.result, BaseException):
+            raise self.result
+        return self.result
+
+
 class FakeSandbox:
     def __init__(self, sandbox_id: str) -> None:
         self.id = sandbox_id
         self.closed = False
+        self.killed = False
+        self.commands = FakeCommands()
 
     def close(self) -> None:
         self.closed = True
+
+    def kill(self) -> None:
+        self.killed = True
 
 
 class FakeSandboxSync:
@@ -39,9 +65,26 @@ class FakeSandboxSync:
 
 
 @pytest.fixture(autouse=True)
-def clean_env(monkeypatch):
+def clean_env(monkeypatch, tmp_path):
     monkeypatch.delenv("OPEN_SANDBOX_API_KEY", raising=False)
     monkeypatch.delenv("OPEN_SANDBOX_DOMAIN", raising=False)
+    # No config file of the developer's may leak in: empty home, cwd outside any git repo.
+    monkeypatch.delenv("OPENSANDBOX_CONFIG", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    monkeypatch.chdir(tmp_path)
+
+
+@pytest.fixture
+def registry_config(tmp_path) -> Path:
+    path = tmp_path / ".opensandbox" / "sandbox.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({
+        "mounts": [{"volume": "registry-config", "path": "/mnt/registry"}],
+        "links": [{"source": "/mnt/registry/settings.xml", "target": "~/.m2/settings.xml"}],
+        "env": {"GOPRIVATE": "git.corp.example.com/*", "CI": "from-config"},
+    }), encoding="utf-8")
+    return path
 
 
 @pytest.fixture
@@ -51,8 +94,8 @@ def fake_sdk(monkeypatch) -> FakeSandboxSync:
     return fake
 
 
-def kwargs_for(*argv: str) -> dict:
-    return cbs.create_kwargs(cbs.parse_args(["--image", "node:22", *argv]))
+def kwargs_for(*argv: str, config=None) -> dict:
+    return cbs.create_kwargs(cbs.parse_args(["--image", "node:22", *argv]), config or cbs.load_config(None))
 
 
 def volumes_json(kwargs: dict) -> list[dict]:
@@ -139,6 +182,124 @@ def test_rejects_bad_arguments(argv):
     with pytest.raises(SystemExit) as exc:
         cbs.parse_args(argv)
     assert exc.value.code == 2
+
+
+# --- config file ----------------------------------------------------------------------------
+
+def test_config_adds_read_only_mounts_that_are_never_created(registry_config):
+    kwargs = kwargs_for(config=cbs.load_config(registry_config))
+
+    cache, registry = volumes_json(kwargs)
+    assert cache["mountPath"] == "/cache"
+    assert registry == {
+        "name": "config-1", "mountPath": "/mnt/registry", "readOnly": True,
+        "pvc": {"claimName": "registry-config", "createIfNotExists": False,
+                "deleteOnSandboxTermination": False},
+    }
+
+
+def test_env_precedence_is_cache_then_config_then_command_line(registry_config):
+    config = cbs.load_config(registry_config)
+
+    env = kwargs_for("--env", "CI=from-cli", config=config)["env"]
+
+    assert env["GOPRIVATE"] == "git.corp.example.com/*"
+    assert env["CI"] == "from-cli"
+    assert env["GRADLE_USER_HOME"] == "/cache/gradle"
+
+
+def test_dry_run_shows_config_file_and_links(fake_sdk, capsys, registry_config):
+    code = cbs.main(["--image", "maven:3.9", "--dry-run"])
+
+    request = json.loads(capsys.readouterr().out)
+    assert code == cbs.EXIT_READY
+    assert Path(request["config"]) == registry_config
+    assert request["links"] == [{"source": "/mnt/registry/settings.xml", "target": "~/.m2/settings.xml"}]
+    assert request["volumes"][1]["pvc"]["claimName"] == "registry-config"
+
+
+def test_dry_run_without_config_says_so(fake_sdk, capsys):
+    cbs.main(["--image", "maven:3.9", "--dry-run"])
+
+    request = json.loads(capsys.readouterr().out)
+    assert request["config"] is None
+    assert request["links"] == []
+
+
+def test_explicit_config_option(fake_sdk, capsys, tmp_path):
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps({"env": {"A": "1"}}), encoding="utf-8")
+
+    cbs.main(["--image", "x", "--config", str(other), "--dry-run"])
+
+    assert json.loads(capsys.readouterr().out)["env"]["A"] == "1"
+
+
+def test_bad_config_exits_2_without_creating(fake_sdk, capsys, registry_config):
+    registry_config.write_text(json.dumps({"mounts": [{"volume": "v", "path": "/cache"}]}), encoding="utf-8")
+
+    code = cbs.main(["--image", "x"])
+
+    out = capsys.readouterr().out
+    assert code == cbs.EXIT_BAD_CONFIG == 2
+    assert "config error" in out and str(registry_config) in out
+    assert fake_sdk.calls == []
+
+
+def test_config_volume_may_not_be_the_cache_volume(fake_sdk, capsys, registry_config):
+    code = cbs.main(["--image", "x", "--volume", "registry-config"])
+
+    assert code == cbs.EXIT_BAD_CONFIG
+    assert "registry-config" in capsys.readouterr().out
+    assert fake_sdk.calls == []
+
+
+def test_links_files_after_create_and_reports_config(fake_sdk, capsys, registry_config):
+    code = cbs.main(["--image", "maven:3.9"])
+
+    out = capsys.readouterr().out
+    assert code == cbs.EXIT_READY
+    [script] = fake_sdk.sandbox.commands.scripts
+    assert "'/mnt/registry/settings.xml'" in script
+    assert f"config: {registry_config}" in out
+    assert "linked ~/.m2/settings.xml -> /mnt/registry/settings.xml" in out
+    assert "sandbox_id: sbx-1" in out
+    assert not fake_sdk.sandbox.killed
+
+
+def test_no_links_runs_no_command(fake_sdk, capsys):
+    cbs.main(["--image", "node:22"])
+
+    assert fake_sdk.sandbox.commands.scripts == []
+    assert "config: none" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("result", [
+    FakeExecution(exit_code=1, stderr="missing source: /mnt/registry/settings.xml"),
+    FakeExecution(exit_code=None, error="missing source: /mnt/registry/settings.xml"),
+    SandboxConnectionException("missing source: /mnt/registry/settings.xml"),
+])
+def test_link_failure_kills_the_sandbox(fake_sdk, capsys, registry_config, result):
+    fake_sdk.sandbox.commands.result = result
+
+    code = cbs.main(["--image", "maven:3.9"])
+
+    out = capsys.readouterr().out
+    assert code == cbs.EXIT_FAILED
+    assert "missing source: /mnt/registry/settings.xml" in out
+    assert fake_sdk.sandbox.killed
+    assert fake_sdk.sandbox.closed
+    assert "sandbox_id" not in out
+
+
+def test_interrupt_while_linking_kills_the_sandbox(fake_sdk, registry_config):
+    fake_sdk.sandbox.commands.result = KeyboardInterrupt()
+
+    with pytest.raises(KeyboardInterrupt):
+        cbs.main(["--image", "maven:3.9"])
+
+    assert fake_sdk.sandbox.killed
+    assert fake_sdk.sandbox.closed
 
 
 # --- connection -----------------------------------------------------------------------------
