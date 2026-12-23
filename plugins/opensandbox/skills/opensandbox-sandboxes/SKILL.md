@@ -55,8 +55,8 @@ allows it, and uploads the files if not. Read the `workspace:` line of the outpu
 - **`uploaded`**: a snapshot, with uncommitted edits, without ignored files. After each local
   edit, run `scripts/upload_workspace.py --sandbox-id <id> --workspace .` before you test again
   (repeat `--include-sensitive` if you used it).
-  Tell the user why the mount was not used (`mount not used: ...`), once; do not change the
-  server's config.
+  Tell the user once why the mount was not used (`mount not used: ...`) and how to allow it, if
+  the output says so. Do not change the server's config yourself.
 
 Code the user does not trust: add `--workspace-mode upload`, so it cannot reach their files.
 Read [references/workspace.md](references/workspace.md) before a build with `node_modules` or

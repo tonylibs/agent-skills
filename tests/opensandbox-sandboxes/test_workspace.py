@@ -219,6 +219,8 @@ def test_mount_refusal_reads_the_server_error_code(code, refused):
 
     assert (reason is not None) == refused
     assert not refused or "why" in reason
+    # Only this refusal is one the user can lift with that setting.
+    assert ("allowed_host_paths" in (reason or "")) == (code == "VOLUME::HOST_PATH_NOT_ALLOWED")
 
 
 def test_mount_marker_exists_only_inside_the_block(tmp_path):

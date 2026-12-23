@@ -25,8 +25,9 @@ ARCHIVE = "/tmp/opensandbox-workspace.tar.gz"
 MANIFEST = "/tmp/opensandbox-workspace.files"
 
 # The server's error codes for a host path it will not mount.
+HOST_PATH_NOT_ALLOWED = "VOLUME::HOST_PATH_NOT_ALLOWED"
 MOUNT_REFUSALS = {
-    "VOLUME::HOST_PATH_NOT_ALLOWED",
+    HOST_PATH_NOT_ALLOWED,
     "VOLUME::INVALID_HOST_PATH",
     "VOLUME::HOST_PATH_CREATE_FAILED",
 }
@@ -92,7 +93,11 @@ def mount_refusal(err: SandboxApiException) -> str | None:
     """The server's reason when it refused the host path; None for any other error."""
     if err.error.code not in MOUNT_REFUSALS:
         return None
-    return f"the server refused it: {err.error.message or err.error.code}"
+    reason = f"the server refused it: {err.error.message or err.error.code}"
+    if err.error.code == HOST_PATH_NOT_ALLOWED:
+        reason += ("\nto allow it, the user adds their projects folder to [storage] allowed_host_paths "
+                   "in the server's config (default ~/.sandbox.toml) and restarts the server")
+    return reason
 
 
 def mount_volume(workspace: Path) -> dict:
