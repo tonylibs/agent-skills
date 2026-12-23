@@ -27,8 +27,8 @@ frontend.
 | Composer | `COMPOSER_CACHE_DIR` | `/cache/composer` |
 | sbt, Mill (Coursier) | `COURSIER_CACHE` | `/cache/coursier` |
 
-Only package caches persist. Project files, `node_modules`, `.venv`, `build/` and `target/` are
-uploaded or rebuilt in each sandbox.
+Only package caches persist. `--workspace` brings the project files; see
+[workspace.md](workspace.md).
 
 ## Options
 
@@ -39,6 +39,7 @@ uploaded or rebuilt in each sandbox.
 | `--purpose` | `build` | metadata `purpose`, for `sandbox_list` |
 | `--env NAME=VALUE` | | add or replace a variable; `NAME=` removes a cache variable; repeatable |
 | `--cache-mount PATH=SUBDIR` | | also mount `SUBDIR` of the volume at `PATH`; repeatable |
+| `--workspace DIR` | | put a local folder at `/workspace`; see [workspace.md](workspace.md) for this and its options |
 | `--config FILE` | see [config-file.md](config-file.md) | sandbox config file: extra mounts, links, variables |
 | `--cpu`, `--memory` | `2`, `4Gi` | resource limits |
 | `--timeout` | `1800` | sandbox lifetime in seconds; renew with `sandbox_renew` |
@@ -67,7 +68,7 @@ reached the server, so a lost response can leave a sandbox behind: the script th
 ## Check that the cache works
 
 Run the normal build once with network access, kill the sandbox, create a new one with the same
-`--volume`, upload the project and run the offline form:
+`--volume` and `--workspace`, and run the offline form:
 
 | Tool | Offline build |
 |---|---|

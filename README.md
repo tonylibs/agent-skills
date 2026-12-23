@@ -19,7 +19,7 @@ set `OPEN_SANDBOX_DOMAIN` (default `localhost:8080`) and, if the server has one,
 | Skill | What it does |
 |---|---|
 | [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks the server is reachable and accepts the API key; checks the MCP setup |
-| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a named volume |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; puts the current git worktree in a sandbox, mounted or uploaded; creates build sandboxes whose package caches persist in a named volume |
 | [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
 The flow: server reachable → sandbox created → code run in it. Each skill sends the agent to the
