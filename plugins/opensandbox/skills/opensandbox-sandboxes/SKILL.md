@@ -1,10 +1,10 @@
 ---
 name: opensandbox-sandboxes
-description: "Create, find, extend and delete OpenSandbox sandboxes (isolated containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill, and create build sandboxes whose package caches (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Go, Cargo and more) persist in a named volume, with private registry settings (settings.xml, gradle.properties, .npmrc, pip.conf, .netrc) mounted from a config file the user prepared. Use when the user wants an isolated environment or container to run code or builds in, or asks to list, keep alive or clean up sandboxes."
-compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Build sandboxes with a cache volume also need uv and a server runtime with named volumes (Docker volumes or Kubernetes PVCs)."
+description: "Create, find, extend and delete OpenSandbox sandboxes (isolated containers) with the opensandbox-mcp tools sandbox_create, sandbox_list, sandbox_renew and sandbox_kill, put the user's current git worktree or project folder into a sandbox (mounted when the server allows it, else uploaded), and create build sandboxes whose package caches (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Go, Cargo and more) persist in a named volume, with private registry settings (settings.xml, gradle.properties, .npmrc, pip.conf, .netrc) mounted from a config file the user prepared. Use when the user wants an isolated environment or container to run code, tests or builds in, or asks to list, keep alive or clean up sandboxes."
+compatibility: "Needs the opensandbox-mcp MCP server and a running OpenSandbox server (see the opensandbox-server skill). Sandboxes with the user's code or a cache volume also need uv, git and a server runtime with named volumes (Docker volumes or Kubernetes PVCs)."
 license: MIT
 metadata:
-  version: 0.3.0
+  version: 0.4.0
 ---
 
 # OpenSandbox sandboxes
@@ -38,6 +38,30 @@ If `sandbox_create` fails with a timeout, the server may still be creating it. D
 another. Call `sandbox_list` with `filter: {"metadata": {"created-by": "agent", "purpose": "..."}}`
 and use the sandbox it returns.
 
+## Put the user's code in the sandbox
+
+To run, test or build the project the user is working on, `sandbox_create` is not enough: it
+cannot mount a folder. From the root of the current git worktree, run the script instead, then
+call `sandbox_connect` with the `sandbox_id` it prints:
+
+```bash
+uv run <this-skill-folder>/scripts/create_build_sandbox.py --image <image> --purpose <short-kebab-case-task> --workspace .
+```
+
+The code is at `/workspace`. The script mounts the folder if the server runs on this machine and
+allows it, and uploads the files if not. Read the `workspace:` line of the output:
+
+- **`mounted`**: live and writable. Commands in the sandbox change the user's real files.
+- **`uploaded`**: a snapshot, with uncommitted edits, without ignored files. After each local
+  edit, run `scripts/upload_workspace.py --sandbox-id <id> --workspace .` before you test again
+  (repeat `--include-sensitive` if you used it).
+  Tell the user once why the mount was not used (`mount not used: ...`) and how to allow it, if
+  the output says so. Do not change the server's config yourself.
+
+Code the user does not trust: add `--workspace-mode upload`, so it cannot reach their files.
+Read [references/workspace.md](references/workspace.md) before a build with `node_modules` or
+`.venv` in a mounted folder, or when `git`, line endings or missing files cause trouble.
+
 ## Create a build sandbox with a persistent package cache
 
 For builds that download dependencies (Gradle, Maven, npm, pnpm, Yarn, pip, uv, Poetry, Go, NuGet,
@@ -53,7 +77,8 @@ uv run <this-skill-folder>/scripts/create_build_sandbox.py --image <image> --pur
   that should share the cache; use another name for a build that runs at the same time.
 - The script creates the sandbox with the OpenSandbox Python SDK (uv installs it), mounts the
   volume at `/cache`, points each tool's cache into it, waits until the sandbox is ready, and
-  prints `sandbox_id`. Then call `sandbox_connect` with that id.
+  prints `sandbox_id`. Then call `sandbox_connect` with that id. Add `--workspace .` to put the
+  project in it.
 - Exit code 1: do not run it again at once; call `sandbox_list` with the filter it prints and
   kill any sandbox it left behind. Exit code 2: bad arguments or config file; fix and rerun.
 - Run it from the project's folder, so it finds the project's config file (next section).
@@ -110,6 +135,8 @@ The MCP server only remembers sandboxes it created or connected to. For an older
 
 - [references/create-options.md](references/create-options.md): read when the task needs
   environment variables, CPU/memory limits, network rules, a private registry, or exposed ports.
+- [references/workspace.md](references/workspace.md): read when the user's code goes into a
+  sandbox: how mount or upload is chosen, how to allow the mount, limits of each.
 - [references/build-cache.md](references/build-cache.md): read before creating a build sandbox
   with a cache volume for Cargo, a non-default variable, or to check that the cache works.
 - [references/config-file.md](references/config-file.md): read when a build needs private

@@ -20,6 +20,12 @@ or `<skill>@v<version>`.
 
 ## opensandbox-server
 
+### 0.2.1 (unreleased)
+
+- New `references/server-setup.md`: how the user sets up a server (config file, API key,
+  `allowed_host_paths` for mounts, `publish_host`). The skill gives it to users who have no server;
+  it still never sets one up itself. README section "Set up your OpenSandbox server".
+
 ### 0.2.0 (unreleased)
 
 - Breaking: removed `start_server.py`, `stop_server.py` and `references/config.md`. The server can
@@ -49,6 +55,17 @@ or `<skill>@v<version>`.
 - First version: `check_server.py`, `start_server.py`, `stop_server.py`, `check_mcp.py`.
 
 ## opensandbox-sandboxes
+
+### 0.4.0 (unreleased)
+
+- `create_build_sandbox.py --workspace DIR` puts the user's git worktree at `/workspace`. It mounts
+  the folder when the server runs on this machine, allows the path and really shows it (checked
+  with a marker file), and otherwise uploads tracked and untracked files that are not ignored.
+  `--workspace-mode mount` or `upload` picks one.
+- Uploads leave out files whose names suggest credentials unless `--include-sensitive` is given.
+- New `upload_workspace.py` sends the worktree again after local edits. It refuses a `/workspace` that
+  no upload created. New `references/workspace.md`.
+- When the server refuses the mount, the output says which server setting allows it.
 
 ### 0.3.0 (unreleased)
 
@@ -84,6 +101,11 @@ or `<skill>@v<version>`.
 - First version. MIT license.
 
 ## opensandbox-exec
+
+### 0.1.2 (unreleased)
+
+- Points to `--workspace` of `opensandbox-sandboxes` for running the user's own project, and warns
+  that a mounted `/workspace` holds the user's real files.
 
 ### 0.1.1 (unreleased)
 

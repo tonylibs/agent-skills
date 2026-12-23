@@ -6,6 +6,7 @@
 """Create a build sandbox whose package caches persist in a named volume across sandboxes.
 
 Usage: uv run scripts/create_build_sandbox.py --image IMAGE [--volume NAME] [--purpose NAME]
+       [--workspace DIR [--workspace-mode auto|mount|upload] [--include-sensitive]]
        [--env NAME=VALUE ...] [--cache-mount PATH=SUBDIR ...] [--config FILE] [--timeout SECONDS]
        [--dry-run]
 
@@ -19,6 +20,9 @@ A sandbox config file, when found (see _sandbox_config.py), adds read-only mount
 volume holding private registry settings, symlinks its files to where each tool reads them, and
 sets variables. The script never reads the mounted files.
 
+--workspace puts a local folder at /workspace (see _workspace.py). It is mounted when the server
+runs on this machine, allows the folder and really shows it; otherwise its files are uploaded.
+
 Exit codes: 0 ready, 1 not created or result unknown, 2 bad arguments or config file.
 """
 from __future__ import annotations
@@ -28,12 +32,14 @@ import json
 import os
 import re
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 
 from opensandbox import SandboxSync
 from opensandbox.config import ConnectionConfigSync
-from opensandbox.exceptions import SandboxException
+from opensandbox.exceptions import SandboxApiException, SandboxException
 from opensandbox.models.sandboxes import Volume
 
 from _sandbox_config import (
@@ -47,6 +53,20 @@ from _sandbox_config import (
     find_config,
     link_script,
     load_config,
+)
+from _workspace import (
+    WORKSPACE_ROOT,
+    WorkspaceError,
+    describe_upload,
+    execution_error,
+    mount_blocker,
+    mount_marker,
+    mount_refusal,
+    mount_volume,
+    pack,
+    resolve_workspace,
+    sees_marker,
+    upload,
 )
 
 EXIT_READY = 0
@@ -128,6 +148,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                         help="add or override a variable; NAME= with no value removes a cache variable")
     parser.add_argument("--cache-mount", type=cache_mount, action="append", default=[], metavar="PATH=SUBDIR",
                         help="also mount SUBDIR of the volume at PATH, for tools without a cache variable")
+    parser.add_argument("--workspace", metavar="DIR",
+                        help=f"local folder, usually the git worktree, to put at {WORKSPACE_ROOT}")
+    parser.add_argument("--workspace-mode", choices=("auto", "mount", "upload"), default="auto",
+                        help="auto mounts the folder if the server allows it, else uploads (default: %(default)s)")
+    parser.add_argument("--include-sensitive", action="store_true",
+                        help="also upload files whose names suggest credentials, e.g. .env")
     parser.add_argument("--config", metavar="FILE",
                         help="sandbox config file (default: $OPENSANDBOX_CONFIG, then "
                              ".opensandbox/sandbox.json up to the git root, then "
@@ -142,6 +168,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if any(path == CACHE_ROOT for path, _ in args.cache_mount):
         parser.error(f"--cache-mount path must differ from {CACHE_ROOT}")
+    if args.workspace and any(path.rstrip("/") in ("", WORKSPACE_ROOT) for path, _ in args.cache_mount):
+        parser.error(f"--cache-mount path must differ from {WORKSPACE_ROOT}")
     return args
 
 
@@ -171,9 +199,9 @@ def build_volumes(args: argparse.Namespace) -> list[dict]:
     return volumes
 
 
-def create_kwargs(args: argparse.Namespace, config: SandboxConfig) -> dict:
+def create_kwargs(args: argparse.Namespace, config: SandboxConfig, *, mount: Path | None = None) -> dict:
     """Keyword arguments for SandboxSync.create, apart from the connection."""
-    volumes = build_volumes(args) + api_volumes(config)
+    volumes = build_volumes(args) + api_volumes(config) + ([mount_volume(mount)] if mount else [])
     return {
         "image": args.image,
         "entrypoint": ENTRYPOINT,
@@ -212,25 +240,17 @@ def read_config(args: argparse.Namespace) -> SandboxConfig:
     config = load_config(path)
     cache_paths = [CACHE_ROOT, *(path for path, _ in args.cache_mount)]
     check_against_cache(config, cache_volume=args.volume, cache_paths=cache_paths)
+    if args.workspace and any(mount.path == WORKSPACE_ROOT for mount in config.mounts):
+        raise ConfigError(f"{config.path}: a mount's path is {WORKSPACE_ROOT}, which --workspace uses")
     return config
 
 
-def _execution_error(execution) -> str | None:
-    """The error of a finished command, or None when it succeeded."""
-    stderr = "".join(message.text for message in execution.logs.stderr).strip()
-    if execution.error is not None:
-        return stderr or f"{execution.error.name}: {execution.error.value}"
-    if execution.exit_code not in (0, None):
-        return stderr or f"exit code {execution.exit_code}"
-    return None
-
-
-def link_files(sandbox, config: SandboxConfig) -> str | None:
+def link_files(sandbox, config: SandboxConfig, *, protected: str = "") -> str | None:
     """Symlink the config's files in the sandbox; the error, or None when all are linked."""
     if not config.links:
         return None
     try:
-        return _execution_error(sandbox.commands.run(link_script(config.links)))
+        return execution_error(sandbox.commands.run(link_script(config.links, protected=protected)))
     except SandboxException as err:
         return f"{type(err).__name__}: {err}"
 
@@ -244,7 +264,98 @@ def discard(sandbox, purpose: str) -> None:
               f'{{"metadata": {{"created-by": "agent", "purpose": "{purpose}"}}}} and kill it.')
 
 
+# --- create ---------------------------------------------------------------------------------
+
+class NotReady(Exception):
+    """A created sandbox could not be prepared; it has been discarded."""
+
+
+@contextmanager
+def discard_on_error(sandbox, purpose: str) -> Iterator[None]:
+    """Do not leave the sandbox running when preparing it fails or is interrupted."""
+    try:
+        yield
+    except BaseException as err:
+        if isinstance(err, NotReady):
+            print(f"not ready: {err}")
+        discard(sandbox, purpose)
+        sandbox.close()
+        raise
+
+
+def create(args: argparse.Namespace, config: SandboxConfig, *, mount: Path | None = None):
+    return SandboxSync.create(connection_config=connection_config(args), **create_kwargs(args, config, mount=mount))
+
+
+def try_mount(args: argparse.Namespace, config: SandboxConfig, workspace: Path) -> tuple[object | None, str]:
+    """A sandbox with the folder mounted, or None and the reason a mount is not possible."""
+    reason = mount_blocker(workspace, connection_config(args).get_base_url())
+    if reason is not None:
+        return None, reason
+    with mount_marker(workspace) as marker:
+        try:
+            sandbox = create(args, config, mount=workspace)
+        except SandboxApiException as err:
+            reason = mount_refusal(err)
+            if reason is None:
+                raise
+            return None, reason
+        with discard_on_error(sandbox, args.purpose):
+            try:
+                is_mounted = sees_marker(sandbox, marker)
+            except SandboxException as err:
+                raise NotReady(f"checking the workspace mount failed: {type(err).__name__}: {err}") from err
+    if is_mounted:
+        return sandbox, ""
+    print(f"The sandbox has another folder at {WORKSPACE_ROOT}; replacing it.")
+    discard(sandbox, args.purpose)
+    sandbox.close()
+    return None, "the server resolves the path to another folder, so it does not share this machine's disk"
+
+
+def create_with_workspace(args: argparse.Namespace, config: SandboxConfig, workspace: Path) -> tuple[object, list[str]]:
+    """The sandbox with the folder at /workspace, and lines that say how it got there."""
+    notes = []
+    if args.workspace_mode != "upload":
+        sandbox, reason = try_mount(args, config, workspace)
+        if sandbox is not None:
+            return sandbox, [f"workspace: mounted {workspace} at {WORKSPACE_ROOT} (live and writable)"]
+        if args.workspace_mode == "mount":
+            raise WorkspaceError(f"cannot mount {workspace}: {reason}")
+        notes = [f"mount not used: {reason}"]
+    packed = pack(workspace, include_sensitive=args.include_sensitive)
+    sandbox = create(args, config)
+    with discard_on_error(sandbox, args.purpose):
+        error = upload(sandbox, packed, first=True)
+        if error is not None:
+            raise NotReady(f"uploading the workspace failed: {error}")
+    return sandbox, [*notes, *describe_upload(workspace, packed)]
+
+
+def create_ready(args: argparse.Namespace, config: SandboxConfig, workspace: Path | None) -> tuple[object, list[str]]:
+    """The sandbox with its workspace and links in place, and lines about the workspace."""
+    if workspace is None:
+        sandbox, lines = create(args, config), []
+    else:
+        sandbox, lines = create_with_workspace(args, config, workspace)
+    with discard_on_error(sandbox, args.purpose):
+        error = link_files(sandbox, config, protected=WORKSPACE_ROOT if workspace else "")
+        if error is not None:
+            raise NotReady(f"linking the config file's files failed: {error}")
+    return sandbox, lines
+
+
 # --- main -----------------------------------------------------------------------------------
+
+def dry_run(args: argparse.Namespace, config: SandboxConfig, workspace: Path | None) -> dict:
+    """The first create request the script would send."""
+    if workspace is None:
+        return {"workspace": None, **describe(create_kwargs(args, config), config)}
+    blocker = mount_blocker(workspace, connection_config(args).get_base_url())
+    mount = None if blocker or args.workspace_mode == "upload" else workspace
+    return {"workspace": {"path": str(workspace), "mode": args.workspace_mode, "mount_skipped": blocker},
+            **describe(create_kwargs(args, config, mount=mount), config)}
+
 
 def report_failure(err: SandboxException, purpose: str) -> int:
     status = getattr(err, "status_code", None)
@@ -255,40 +366,45 @@ def report_failure(err: SandboxException, purpose: str) -> int:
     return EXIT_FAILED
 
 
+def report_ready(sandbox, args: argparse.Namespace, config: SandboxConfig, workspace_lines: list[str]) -> None:
+    print(f"sandbox_id: {sandbox.id}")
+    print(f"cache: volume {args.volume} at {CACHE_ROOT}")
+    for line in workspace_lines:
+        print(line)
+    print(f"config: {config.path or 'none'}")
+    for mount in config.mounts:
+        print(f"mounted: {mount.volume or mount.host} at {mount.path}"
+              f"{' (read-only)' if mount.read_only else ''}")
+    for link in config.links:
+        print(f"linked {link.target} -> {link.source}")
+    print("next: call sandbox_connect with this sandbox_id, then run commands in it.")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         config = read_config(args)
+        workspace = resolve_workspace(args.workspace, home=Path.home()) if args.workspace else None
     except ConfigError as err:
         print(f"config error: {err}")
         return EXIT_BAD_CONFIG
-    kwargs = create_kwargs(args, config)
+    except WorkspaceError as err:
+        print(f"workspace error: {err}")
+        return EXIT_BAD_CONFIG
     if args.dry_run:
-        print(json.dumps(describe(kwargs, config), indent=2))
+        print(json.dumps(dry_run(args, config, workspace), indent=2))
         return EXIT_READY
     try:
-        sandbox = SandboxSync.create(connection_config=connection_config(args), **kwargs)
+        sandbox, workspace_lines = create_ready(args, config, workspace)
+    except NotReady:  # already reported
+        return EXIT_FAILED
+    except WorkspaceError as err:
+        print(f"workspace error: {err}")
+        return EXIT_FAILED
     except SandboxException as err:
         return report_failure(err, args.purpose)
     try:
-        try:
-            error = link_files(sandbox, config)
-        except BaseException:  # Ctrl+C or an unexpected error: do not leave the sandbox running
-            discard(sandbox, args.purpose)
-            raise
-        if error is not None:
-            print(f"not ready: linking the config file's files failed: {error}")
-            discard(sandbox, args.purpose)
-            return EXIT_FAILED
-        print(f"sandbox_id: {sandbox.id}")
-        print(f"cache: volume {args.volume} at {CACHE_ROOT}")
-        print(f"config: {config.path or 'none'}")
-        for mount in config.mounts:
-            print(f"mounted: {mount.volume or mount.host} at {mount.path}"
-                  f"{' (read-only)' if mount.read_only else ''}")
-        for link in config.links:
-            print(f"linked {link.target} -> {link.source}")
-        print("next: call sandbox_connect with this sandbox_id, then run commands in it.")
+        report_ready(sandbox, args, config, workspace_lines)
     finally:
         sandbox.close()  # local resources only; the sandbox keeps running
     return EXIT_READY

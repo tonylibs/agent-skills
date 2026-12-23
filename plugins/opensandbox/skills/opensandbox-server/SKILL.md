@@ -4,7 +4,7 @@ description: "Check that the user's OpenSandbox server is reachable and accepts 
 compatibility: "Needs uv (https://docs.astral.sh/uv/) and an OpenSandbox server the user already runs. Scripts are Python 3.11+ standard library, run with uv run."
 license: MIT
 metadata:
-  version: 0.2.0
+  version: 0.2.1
 ---
 
 # OpenSandbox server
@@ -14,7 +14,9 @@ skills (`opensandbox-sandboxes`, `opensandbox-exec`) depend on this one.
 
 **The user runs the server**, as a native binary, a container, or a remote deployment the agent
 cannot control. Never start, stop, install or reconfigure it, and never edit its config. When it
-cannot be reached, tell the user what the check found and let them fix it.
+cannot be reached, tell the user what the check found and let them fix it. If they have no server
+yet, or ask how to set one up, give them the steps in
+[references/server-setup.md](references/server-setup.md); do not run them yourself.
 
 ## Scripts
 
@@ -68,6 +70,8 @@ after registering, so stop there and tell the user.
 
 ## References
 
+- [references/server-setup.md](references/server-setup.md): read when the user has no server yet,
+  asks how to configure it, or wants sandboxes to mount their project folder.
 - [references/server-address.md](references/server-address.md): read when the user asks how to
   point the tools at their server, or when commands fail on a remote server whose API works.
 - [references/troubleshooting.md](references/troubleshooting.md): read when `check_server.py`

@@ -111,5 +111,7 @@ building. The user-level file does not have this problem.
   sandbox without the mount it points nowhere; with the same mount it points at that sandbox's
   copy.
 - `ln -sfn` replaces a file the image already has at the target.
+- With `--workspace`, a link target under `/workspace` fails the create: it could replace the
+  user's own file. Link to the tool's user-level location instead, e.g. `~/.npmrc`.
 - The image needs `sh`, `mkdir` and `ln`; distroless images do not have them.
 - `sandbox_create` (the MCP tool) ignores this file. Builds that need it go through the script.

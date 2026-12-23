@@ -4,7 +4,7 @@ description: "Run code and shell commands inside an OpenSandbox sandbox with the
 compatibility: "Needs the opensandbox-mcp MCP server, a running OpenSandbox server and a sandbox (see the opensandbox-server and opensandbox-sandboxes skills)."
 license: MIT
 metadata:
-  version: 0.1.1
+  version: 0.1.2
 ---
 
 # Run code in an OpenSandbox sandbox
@@ -13,6 +13,10 @@ metadata:
 
 You need a `sandbox_id`. If you do not have one, follow the `opensandbox-sandboxes` skill to create
 it (it sends you to `opensandbox-server` first if the server cannot be reached).
+
+To run the project the user is working on, create the sandbox with that skill's "Put the user's
+code in the sandbox": it mounts or uploads the current worktree at `/workspace`. Do not copy a
+project file by file with `file_write`.
 
 ## Run code
 
@@ -69,7 +73,9 @@ part you need.
 ## Safety
 
 The sandbox keeps the code away from the user's machine. Do not copy the user's credentials, API
-keys or private files into it unless the user asks for that.
+keys or private files into it unless the user asks for that. If `/workspace` is a mount of the
+user's folder, commands there change the user's real files: do not delete or overwrite anything in
+it that the task does not need.
 
 ## References
 
