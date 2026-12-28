@@ -239,17 +239,26 @@ def _shell_target(target: str) -> str:
 
 
 _LINK_FUNCTION = """\
-set -e
 link() {
   [ -e "$1" ] || { echo "missing source: $1" >&2; exit 1; }
   if [ -d "$2" ] && [ ! -L "$2" ]; then echo "target is a folder: $2" >&2; exit 1; fi
   mkdir -p "$(dirname "$2")"
+  if [ -n "$protected" ]; then
+    folder=$(cd "$(dirname "$2")" && pwd -P)
+    case "$folder/" in
+      "$protected"/*) echo "target is inside the workspace: $2" >&2; exit 1 ;;
+    esac
+  fi
   ln -sfn "$1" "$2"
 }
 """
 
 
-def link_script(links: Iterable[Link]) -> str:
-    """A POSIX shell script that symlinks each source to its target inside the sandbox."""
+def link_script(links: Iterable[Link], *, protected: str = "") -> str:
+    """A POSIX shell script that symlinks each source to its target inside the sandbox.
+
+    It fails for a target under `protected`, which can be a mount of the user's own folder: a link
+    there would replace their file.
+    """
     lines = [f"link '{link.source}' {_shell_target(link.target)}" for link in links]
-    return _LINK_FUNCTION + "\n".join(lines) + "\n"
+    return f"set -e\nprotected='{protected}'\n" + _LINK_FUNCTION + "\n".join(lines) + "\n"

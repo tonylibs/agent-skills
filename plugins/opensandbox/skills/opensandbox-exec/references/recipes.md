@@ -33,6 +33,8 @@ command_run background=true command="git clone --depth 1 <url> /workspace/repo &
 ```
 
 Poll `command_get_status`, then `file_read path=/tmp/test.log` (use `range_header` if it is long).
+This gets the pushed default branch; add `--branch <name>` for another. For the user's local code,
+with unpushed work, use `--workspace` of the `opensandbox-sandboxes` skill instead.
 Only clone URLs the user gave you; ask before using credentials for private repositories.
 
 ## Web server inside the sandbox

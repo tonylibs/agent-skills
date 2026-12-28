@@ -19,11 +19,15 @@ set `OPEN_SANDBOX_DOMAIN` (default `localhost:8080`) and, if the server has one,
 | Skill | What it does |
 |---|---|
 | [opensandbox-server](plugins/opensandbox/skills/opensandbox-server/SKILL.md) | checks the server is reachable and accepts the API key; checks the MCP setup |
-| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; creates build sandboxes whose package caches persist in a named volume |
+| [opensandbox-sandboxes](plugins/opensandbox/skills/opensandbox-sandboxes/SKILL.md) | creates, finds, renews and deletes sandboxes with the `opensandbox-mcp` tools; puts the current git worktree in a sandbox, mounted or uploaded; creates build sandboxes whose package caches persist in a named volume |
 | [opensandbox-exec](plugins/opensandbox/skills/opensandbox-exec/SKILL.md) | runs code and commands in a sandbox with `command_run`, moves files in and out |
 
 The flow: server reachable → sandbox created → code run in it. Each skill sends the agent to the
 previous one when its step is missing.
+
+> [!IMPORTANT]
+> **Set up the server first.** Installing the skills does not give you a server, and your agent will
+> not start one. See [Set up your OpenSandbox server](#set-up-your-opensandbox-server).
 
 ## Install
 
@@ -49,6 +53,39 @@ npx skills add tonylibs/agent-skills --skill 'opensandbox-*' -a universal
 
 **By hand:** copy the `plugins/opensandbox/skills/opensandbox-*` folders into `.agents/skills/`
 (or `.claude/skills/` for Claude Code).
+
+### Set up your OpenSandbox server
+
+Do this once, yourself. For a server on your machine, with Docker running:
+
+1. Create `~/.sandbox.toml`: `uvx opensandbox-server init-config --example docker`
+2. Edit these settings in it:
+
+   ```toml
+   [server]
+   api_key = "<a long random value>"
+
+   [storage]
+   allowed_host_paths = ["/home/me/projects"]   # Windows: ["C:/Users/me/projects"]
+
+   [docker]
+   publish_host = "127.0.0.1"                   # keep sandbox ports off your network
+   ```
+
+3. Start it and leave it running: `uvx opensandbox-server`
+4. Set `OPEN_SANDBOX_API_KEY` to the same key where your agent starts, and restart the agent.
+5. Ask your agent "is my OpenSandbox server ready?".
+
+**`allowed_host_paths` decides how your code gets into a sandbox.** It is empty by default, which
+refuses every mount:
+
+| | Your code in the sandbox |
+|---|---|
+| your projects folder is listed | mounted: live and writable, so **commands in the sandbox change your real files** |
+| not listed, or a remote server | uploaded: a snapshot, which the agent sends again after each edit |
+
+Both work. The reasons for each setting, and remote servers:
+[server-setup.md](plugins/opensandbox/skills/opensandbox-server/references/server-setup.md).
 
 ### Point the skills at your server
 

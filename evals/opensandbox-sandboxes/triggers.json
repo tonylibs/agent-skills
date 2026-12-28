@@ -6,7 +6,8 @@
     "Keep that sandbox alive for another hour",
     "Clean up all the sandboxes from this session",
     "Give me an isolated container where I can try this library",
-    "Build our Maven project in a sandbox; it needs our private Nexus settings.xml"
+    "Build our Maven project in a sandbox; it needs our private Nexus settings.xml",
+    "Put my current worktree in a sandbox so we can run its tests there"
   ],
   "should_not_trigger": [
     "Create a Docker image for this service",

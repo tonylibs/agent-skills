@@ -6,7 +6,7 @@ The user runs the server. These are things to tell the user, not to fix on the s
 
 | Message | Likely cause | Tell the user |
 |---|---|---|
-| `cannot reach ... (Connection refused)` or `[WinError 10061]` | nothing listens at that address | start the server, or set `OPEN_SANDBOX_DOMAIN` to where it listens |
+| `cannot reach ... (Connection refused)` or `[WinError 10061]` | nothing listens at that address | start the server, or set `OPEN_SANDBOX_DOMAIN` to where it listens; no server yet: [server-setup.md](server-setup.md) |
 | `cannot reach ... (timed out)` | firewall, VPN, or wrong host | check the server is reachable from this machine; retry with `--timeout 30` for a slow link |
 | `cannot reach ... (Name or service not known)`, `getaddrinfo failed` | wrong host name | check `OPEN_SANDBOX_DOMAIN` |
 | `cannot reach ... (certificate verify failed ...)` | self-signed or private CA | install the CA for Python, or use the server's trusted address |
